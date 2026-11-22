@@ -46,3 +46,5 @@ tree_rematch/
 
 # ---- nested third-party repo (zhengqigao/kirchhoffnet), see README ----
 kirchhoffnet/
+# DEQ run artifacts (large, local only)
+artifacts/

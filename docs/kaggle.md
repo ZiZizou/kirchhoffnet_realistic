@@ -79,9 +79,9 @@ The optional toy ablation setting is off by default. The existing CPU-learning r
 | R2 | `phase3a_full` | Full Phase 3a baseline |
 | R3 | `phase3b_tm` | Phase 3b time-multiplexed readout |
 | R2id | `phase3a_full` | Identity core interstage transfer |
-| R2nf | `phase3a_full` | Dynamic core read; slower until fast path lands |
+| R2nf | `phase3a_full` | Dynamic (live) core read, `--kn-no-freeze-read` |
 | R2mm | `phase3a_full_mm` | R2 with training-time mismatch |
-| R2ow | `phase3a_full_oneway` | Reserved; fails fast until preset exists |
+| R2ow | `phase3a_full_oneway` | One current-mirror leg per core/boundary OTA |
 
 See [hardware retraining ablations](hw/ablations.md) for physical interpretation and caveats. Suggested queues:
 
@@ -91,4 +91,4 @@ KNB_RUNS="R3:101,R3:102,R2mm:101"
 KNB_RUNS="R2nf:100,R2ow:100"
 ```
 
-`R2nf` disables frozen core read currents and can substantially increase training time. `R2ow` is registered before its preset is available; `train_one` reports the missing preset path instead of silently training with the wrong config.
+Measured CPU cost per batch relative to R2 (B=512, 7 stages x 40 steps, fwd+bwd): R2nf 1.45x (live-core fast kernels), R2ow 0.97x, R2id and R2mm on the same fast path as R2. From R2's measured ~22 s/epoch on a T4 this projects to roughly 2 h per 300-epoch run for R2/R2id/R2mm/R2ow and ~2.7 h for R2nf (estimates, not T4 measurements). `train_one` still fails fast if a rung's preset file is missing.

@@ -30,3 +30,9 @@ def test_item_budget_skip_and_clamp():
     assert queue.item_budget(10.5, 11, 1) == (True, 9.75)
     assert queue.item_budget(10.5, 5, 2) == (True, 2.75)
     assert queue.item_budget(0, 11, 1) == (True, 9.75)
+
+
+def test_new_ablation_rungs_are_queueable():
+    assert queue.parse_runs("R2id:100,R2nf:100,R2mm:101,R2ow:102", "R0", 1) == [
+        ("R2id", 100), ("R2nf", 100), ("R2mm", 101), ("R2ow", 102)
+    ]

@@ -162,17 +162,20 @@ def _warn_resume_epoch(path):
 def _check_external_hw(chosen, preset):
     print(compare_resume_hw_config(chosen.parent / "hw_config.json", preset))
 
-rungs = {"R0": None, "R1": "phase3a_core", "R1d": "phase3a_core_diff", "R2": "phase3a_full", "R3": "phase3b_tm"}
+rungs = {"R0": (None, [], []), "R1": ("phase3a_core", [], []), "R1d": ("phase3a_core_diff", [], []), "R2": ("phase3a_full", [], []), "R3": ("phase3b_tm", [], []), "R2id": ("phase3a_full", ["--kn-interstage-activation", "identity"], ["--kn-interstage-activation", "identity"]), "R2nf": ("phase3a_full", ["--kn-no-freeze-read"], ["--kn-no-freeze-read"]), "R2mm": ("phase3a_full_mm", [], []), "R2ow": ("phase3a_full_oneway", [], [])}
 
 def train_one(rung, seed, max_hours):
     if rung not in rungs: raise ValueError(f"RUNG must be one of {list(rungs)}")
+    preset, extra_train_args, extra_audit_args = rungs[rung]
+    if preset and not (repo / "hw" / "presets" / f"{preset}.json").is_file():
+        raise FileNotFoundError(f"Rung {rung} requires missing HW preset: {preset} (expected hw/presets/{preset}.json)")
     run_dir = Path(OUT_DIR) / f"{rung}_seed{seed}"
     run_dir.mkdir(parents=True, exist_ok=True)
     lr = float(os.getenv("KNB_LR", "0.007069359" if rung == "R0" else "0.03"))
     cmd = [sys.executable, "dagger-nuance-distillation-kirchhoffnet.py",
      "--canonical-dataset", DATA_CANONICAL, "--phase-a-epochs", str(EPOCHS),
      "--kn-num-stages", "7", "--kn-num-hidden", "11", "--kn-small-world-k", "2", "--kn-small-world-p", "0.2", "--kn-vca-rank", "3",
-     "--kn-x-max", "4", "--kn-gm-max", "4.241970", "--kn-isat-max", "16" if rungs[rung] else "28.68855",
+     "--kn-x-max", "4", "--kn-gm-max", "4.241970", "--kn-isat-max", "16" if preset else "28.68855",
      "--kn-mapper-lr-scale", "1", "--kn-struct-lr-scale", "4", "--kn-dyn-lr-scale", "1",
      "--lr", str(lr), "--weight-decay", "0.006087302", "--batch-size", str(BATCH_SIZE), "--earlystop-eval-every", "5",
      "--phase-a-validity-weight", "0.3", "--phase-a-validity-ramp-start", "10", "--phase-a-validity-ramp-epochs", "30",
@@ -184,7 +187,8 @@ def train_one(rung, seed, max_hours):
      "--compile-mode", COMPILE, "--seed", str(seed), "--output", str(run_dir)]
     if max_hours > 0: cmd += ["--max-hours", str(max_hours)]
     if rung != "R0": cmd += ["--kn-steps-per-stage", str(STEPS_PER_STAGE)]
-    if rungs[rung]: cmd += ["--hw-preset", rungs[rung]]
+    if preset: cmd += ["--hw-preset", preset]
+    cmd += extra_train_args
     if SMOKE: cmd += ["--phase-a-sample-limit", "32"]
     resume_path = ""
     if RESUME.strip().lower() == "auto":
@@ -204,7 +208,7 @@ def train_one(rung, seed, max_hours):
                 chosen = cands[0]
                 print("chosen external checkpoint:", chosen)
                 _warn_resume_epoch(chosen)
-                _check_external_hw(chosen, rungs[rung])
+                _check_external_hw(chosen, preset)
                 shutil.copy2(chosen, local)
                 resume_path = str(local)
                 print("resuming from:", resume_path)
@@ -238,8 +242,8 @@ def evaluate_one(rung, seed, run_dir):
         print(split, f"failure rate at DEGRADE_REL_THRESHOLD=10%: {rate*100:.3f}%")
         assert math.isfinite(rate), f"{split} evaluation is non-finite"
     best = run_dir / "phase_a_best.pt"
-    if rungs[rung]:
-        audit = [sys.executable, "-m", "hw.audit", "--checkpoint", str(best), "--kn-isat-max", "16", "--kn-gm-max", "4.241970", "--kn-steps-per-stage", str(STEPS_PER_STAGE), "--canonical", DATA_CANONICAL, "--json", str(run_dir / "hw_audit.json")]
+    if preset:
+        audit = [sys.executable, "-m", "hw.audit", "--checkpoint", str(best), "--kn-isat-max", "16", "--kn-gm-max", "4.241970", "--kn-steps-per-stage", str(STEPS_PER_STAGE), "--canonical", DATA_CANONICAL, "--json", str(run_dir / "hw_audit.json"), *extra_audit_args]
         subprocess.run(audit, cwd=repo, check=True)
     try:
         import matplotlib.pyplot as plt

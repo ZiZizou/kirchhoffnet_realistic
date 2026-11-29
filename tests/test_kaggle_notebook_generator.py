@@ -141,3 +141,21 @@ def test_notebook_queue_contract_and_cells_are_parseable():
     assert "def evaluate_one(rung, seed, run_dir)" in cells[7]
     assert "parse_runs(RUNS, RUNG, SEED)" in cells[7]
     assert "raise RuntimeError" in cells[-1]
+
+
+def test_ablation_rung_wiring_preserves_legacy_baseline_commands():
+    notebook = json.loads(NOTEBOOK.read_text(encoding="utf-8"))
+    train_cell = "".join(notebook["cells"][6]["source"])
+    audit_cell = "".join(notebook["cells"][7]["source"])
+    # The established command prefix/flags remain unchanged; only the per-rung
+    # extras are appended after the common command is assembled.
+    assert '"--kn-readout", "shared-x2", "--kn-learnable-clip-sharpness"' in train_cell
+    assert '"--kn-steps-per-stage", str(STEPS_PER_STAGE)' in train_cell
+    assert "if preset: cmd += [\"--hw-preset\", preset]" in train_cell
+    assert "cmd += extra_train_args" in train_cell
+    assert '"--kn-steps-per-stage", str(STEPS_PER_STAGE), "--canonical", DATA_CANONICAL' in audit_cell
+    assert "*extra_audit_args" in audit_cell
+    for rung in ("R2id", "R2nf", "R2mm", "R2ow"):
+        assert f'"{rung}":' in train_cell
+    assert '_check_external_hw(chosen, preset)' in train_cell
+    assert "requires missing HW preset" in train_cell

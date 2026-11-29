@@ -1,6 +1,6 @@
 """Pure parsing and wall-clock budget helpers for Kaggle notebook queues."""
 
-VALID_RUNGS = ("R0", "R1", "R1d", "R2", "R3")
+VALID_RUNGS = ("R0", "R1", "R1d", "R2", "R3", "R2id", "R2nf", "R2mm", "R2ow")
 
 
 def parse_runs(value: str, default_rung: str, default_seed: int) -> list[tuple[str, int]]:

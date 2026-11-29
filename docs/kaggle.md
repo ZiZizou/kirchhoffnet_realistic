@@ -67,3 +67,28 @@ Checkpoints written by this branch also store `hw_hash` (the `[hw] HWConfig ON h
 The evaluation cell checks train/val/test against the shared 10% failure rule, runs `hw.audit` for hardware presets, saves training plots and audit JSON, and appends (never replaces) a row in `OUT_DIR/results.csv`. The final cell creates a ZIP of `OUT_DIR`. Download the notebook output ZIP or use Kaggle's persisted `/kaggle/working/out`; bring the ZIP back to ssr0 and extract it outside the source checkout for comparison. Keep `train.log`, `phase_a_history.json`, checkpoint files, `results.csv`, audit JSON, and plots together. Do not compare a smoke run as a trained result.
 
 The optional toy ablation setting is off by default. The existing CPU-learning report warns that its three-seed ablation is too noisy; any follow-up should use at least ten seeds and report the mean and 95% confidence interval.
+
+
+## Ablation rung table and queue examples
+
+| Rung | Preset | Variant |
+|---|---|---|
+| R0 | none | Unconstrained reference |
+| R1 | `phase3a_core` | Core hardware constraints |
+| R1d | `phase3a_core_diff` | Differential core A/B encoding |
+| R2 | `phase3a_full` | Full Phase 3a baseline |
+| R3 | `phase3b_tm` | Phase 3b time-multiplexed readout |
+| R2id | `phase3a_full` | Identity core interstage transfer |
+| R2nf | `phase3a_full` | Dynamic core read; slower until fast path lands |
+| R2mm | `phase3a_full_mm` | R2 with training-time mismatch |
+| R2ow | `phase3a_full_oneway` | Reserved; fails fast until preset exists |
+
+See [hardware retraining ablations](hw/ablations.md) for physical interpretation and caveats. Suggested queues:
+
+```sh
+KNB_RUNS="R2id:100,R2mm:100,R2:101,R2:102"
+KNB_RUNS="R3:101,R3:102,R2mm:101"
+KNB_RUNS="R2nf:100,R2ow:100"
+```
+
+`R2nf` disables frozen core read currents and can substantially increase training time. `R2ow` is registered before its preset is available; `train_one` reports the missing preset path instead of silently training with the wrong config.

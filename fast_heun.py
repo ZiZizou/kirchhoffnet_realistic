@@ -41,6 +41,8 @@ _COMPILE_STATE: dict = {
     "failed": False,
     "standard": None,
     "compliance": None,
+    "standard_live": None,
+    "compliance_live": None,
     "logger": None,
 }
 
@@ -175,6 +177,7 @@ def _heun_step_compliance(
     v_off: float,
     k: float,
     c0: float,
+    b_one_way_polarity: torch.Tensor | None = None,
 ) -> torch.Tensor:
     def rhs(state: torch.Tensor) -> torch.Tensor:
         f_top, f_bot = _leg_factors_fast(state, lam, scale, x_hard, v_off, k, c0)
@@ -186,7 +189,212 @@ def _heun_step_compliance(
         t_b = _tanh_ste_inline(u_b, b_alpha_bwd)
         ftb = f_top.index_select(1, b_dst)
         fbb = f_bot.index_select(1, b_dst)
-        i_b = b_half_isat * ((ftb - fbb) + t_b * (ftb + fbb)) + (b_res_const - b_G_g * x_dst_b)
+        if b_one_way_polarity is None:
+            i_b_ota = b_half_isat * ((ftb - fbb) + t_b * (ftb + fbb))
+        else:
+            b_p = (b_one_way_polarity > 0).to(dtype=t_b.dtype).unsqueeze(0)
+            i_b_ota = b_half_isat * ((1.0 + t_b) * ftb * b_p - (1.0 - t_b) * fbb * (1.0 - b_p))
+        i_b = i_b_ota + (b_res_const - b_G_g * x_dst_b)
+        acc = acc + (i_b @ Inc_b)
+
+        # Shared-sense OTAs (Vref compliance hoisted) + accumulator leg compliance
+        x_j = state.index_select(1, s_src)
+        u_s = s_bias + s_slope_x * x_j
+        t_s = _tanh_ste_inline(u_s, s_alpha_bwd)
+        i_s = s_const + s_amp * t_s + s_G_g * x_j
+        i_acc = i_s @ W_T
+        fta = f_top[:, dst_start:]
+        fba = f_bot[:, dst_start:]
+        i_acc = torch.relu(i_acc) * fta - torch.relu(-i_acc) * fba
+        acc_pre, acc_tail = torch.split(acc, [dst_start, n_tail], dim=1)
+        acc = torch.cat([acc_pre, acc_tail + i_acc], dim=1)
+
+        return acc / c_div
+
+    k1 = rhs(x)
+    k2 = rhs(x + dt * k1)
+    return x + (0.5 * dt) * (k1 + k2)
+
+
+def _core_live_standard(state: torch.Tensor, p: tuple) -> torch.Tensor:
+    src, dst, inc, a, b, sign, gm, isat, theta, mask, gain, scale, x_max, beta, alpha, alpha_bwd, use_ste = p
+    xs = state.index_select(1, src)
+    xd = state.index_select(1, dst)
+    u = (sign * (a * xs - b * xd) + theta) * gm
+    if use_ste:
+        t = _tanh_ste_inline(u, alpha_bwd)
+    else:
+        t = torch.tanh(u) + alpha * u
+    gate = torch.sigmoid((x_max - xs.abs()) / beta) * torch.sigmoid((x_max - xd.abs()) / beta)
+    current = (isat * t) * gate * mask
+    if gain is not None:
+        current = current * gain
+    if scale is not None:
+        current = current * scale
+    return current @ inc
+
+
+def _core_live_compliance(state: torch.Tensor, f_top: torch.Tensor, f_bot: torch.Tensor, p: tuple) -> torch.Tensor:
+    src, dst, inc, inc_src, a, b, sign, gm, isat, theta, mask, gain, scale, x_max, beta, alpha, alpha_bwd, use_ste, polarity = p
+    xs = state.index_select(1, src)
+    xd = state.index_select(1, dst)
+    u = (sign * (a * xs - b * xd) + theta) * gm
+    t = _tanh_ste_inline(u, alpha_bwd) if alpha_bwd != 0.0 else torch.tanh(u)
+    ip = (isat * (0.5 * (1.0 + t))) * mask
+    im = (isat * (0.5 * (1.0 - t))) * mask
+    p_only = None if polarity is None else (polarity > 0).to(dtype=ip.dtype).unsqueeze(0)
+    if gain is not None:
+        ip = ip * gain
+        im = im * gain
+    if scale is not None:
+        ip = ip * scale
+        im = im * scale
+    if p_only is not None:
+        ip_dst, im_dst = ip * p_only, im * (1.0 - p_only)
+    else:
+        ip_dst, im_dst = ip, im
+    ftp = f_top.index_select(1, dst)
+    fbp = f_bot.index_select(1, dst)
+    if inc.shape[0] == 0:
+        return state.new_zeros(state.shape)
+    # Compliance legs: destination gets P*Ftop - N*Fbottom. For a writable
+    # source, source receives N*Ftop - P*Fbottom, encoded in incidence.
+    idst = ip_dst * ftp - im_dst * fbp
+    xsrc = state.index_select(1, src)
+    fts = f_top.index_select(1, src)
+    fbs = f_bot.index_select(1, src)
+    if p_only is None:
+        isrc = im * fts - ip * fbs
+    else:
+        isrc = (im * p_only) * fts - (ip * (1.0 - p_only)) * fbs
+    return idst @ inc + isrc @ inc_src
+
+def _heun_step_standard_live(
+    x: torch.Tensor,
+    dt: float,
+    i_edge_const: torch.Tensor,
+    M_lin: torch.Tensor,
+    b_dst: torch.Tensor,
+    b_slope_x: torch.Tensor,
+    b_bias: torch.Tensor,
+    b_isat_g: torch.Tensor,
+    b_gate_src: torch.Tensor,
+    b_G_g: torch.Tensor,
+    b_res_const: torch.Tensor,
+    Inc_b: torch.Tensor,
+    s_src: torch.Tensor,
+    s_slope_x: torch.Tensor,
+    s_bias: torch.Tensor,
+    s_isat_g: torch.Tensor,
+    s_gate_dst: torch.Tensor,
+    s_G_g: torch.Tensor,
+    s_vref: torch.Tensor,
+    W_T: torch.Tensor,
+    x_max: float,
+    clip_current: float,
+    clip_s: torch.Tensor,
+    c_div: torch.Tensor,
+    dst_start: int,
+    n_tail: int,
+    b_alpha: float,
+    b_alpha_bwd: float,
+    b_use_ste: bool,
+    b_beta: float,
+    s_alpha: float,
+    s_alpha_bwd: float,
+    s_use_ste: bool,
+    s_beta: float,
+    core_params: tuple,
+) -> torch.Tensor:
+    def rhs(state: torch.Tensor) -> torch.Tensor:
+        acc = (state @ M_lin) + _core_live_standard(state, core_params)
+
+        # Boundary-terminal OTAs
+        x_dst_b = state.index_select(1, b_dst)
+        u_b = b_bias + b_slope_x * x_dst_b
+        if b_use_ste:
+            t_b = _tanh_ste_inline(u_b, b_alpha_bwd)
+        else:
+            t_b = torch.tanh(u_b) + b_alpha * u_b
+        gate_dst_b = torch.sigmoid((x_max - x_dst_b.abs()) / b_beta)
+        i_b = (b_gate_src * gate_dst_b) * (b_isat_g * t_b) + (b_res_const - b_G_g * x_dst_b)
+        acc = acc + (i_b @ Inc_b)
+
+        # Shared-sense + crossbar accumulator readout
+        x_j = state.index_select(1, s_src)
+        u_s = s_bias + s_slope_x * x_j
+        if s_use_ste:
+            t_s = _tanh_ste_inline(u_s, s_alpha_bwd)
+        else:
+            t_s = torch.tanh(u_s) + s_alpha * u_s
+        gate_src_s = torch.sigmoid((x_max - x_j.abs()) / s_beta)
+        i_s = (gate_src_s * s_gate_dst) * (s_isat_g * t_s) + s_G_g * (x_j - s_vref)
+        i_acc = i_s @ W_T
+        acc_pre, acc_tail = torch.split(acc, [dst_start, n_tail], dim=1)
+        acc = torch.cat([acc_pre, acc_tail + i_acc], dim=1)
+
+        clip = clip_current * (
+            torch.sigmoid((state - x_max) / clip_s)
+            - torch.sigmoid((-state - x_max) / clip_s)
+        )
+        return (acc - clip) / c_div
+
+    k1 = rhs(x)
+    k2 = rhs(x + dt * k1)
+    return x + (0.5 * dt) * (k1 + k2)
+
+
+
+def _heun_step_compliance_live(
+    x: torch.Tensor,
+    dt: float,
+    i_pos_node: torch.Tensor,
+    i_neg_node: torch.Tensor,
+    M_lin: torch.Tensor,
+    b_dst: torch.Tensor,
+    b_slope_x: torch.Tensor,
+    b_bias: torch.Tensor,
+    b_half_isat: torch.Tensor,
+    b_G_g: torch.Tensor,
+    b_res_const: torch.Tensor,
+    Inc_b: torch.Tensor,
+    s_src: torch.Tensor,
+    s_slope_x: torch.Tensor,
+    s_bias: torch.Tensor,
+    s_const: torch.Tensor,
+    s_amp: torch.Tensor,
+    s_G_g: torch.Tensor,
+    W_T: torch.Tensor,
+    c_div: torch.Tensor,
+    dst_start: int,
+    n_tail: int,
+    b_alpha_bwd: float,
+    s_alpha_bwd: float,
+    lam: float,
+    scale: float,
+    x_hard: float,
+    v_off: float,
+    k: float,
+    c0: float,
+    core_params: tuple,
+    b_one_way_polarity: torch.Tensor | None = None,
+) -> torch.Tensor:
+    def rhs(state: torch.Tensor) -> torch.Tensor:
+        f_top, f_bot = _leg_factors_fast(state, lam, scale, x_hard, v_off, k, c0)
+        acc = _core_live_compliance(state, f_top, f_bot, core_params) + (state @ M_lin)
+
+        # Boundary-terminal OTAs with leg compliance on destination nodes
+        x_dst_b = state.index_select(1, b_dst)
+        u_b = b_bias + b_slope_x * x_dst_b
+        t_b = _tanh_ste_inline(u_b, b_alpha_bwd)
+        ftb = f_top.index_select(1, b_dst)
+        fbb = f_bot.index_select(1, b_dst)
+        if b_one_way_polarity is None:
+            i_b_ota = b_half_isat * ((ftb - fbb) + t_b * (ftb + fbb))
+        else:
+            b_p = (b_one_way_polarity > 0).to(dtype=t_b.dtype).unsqueeze(0)
+            i_b_ota = b_half_isat * ((1.0 + t_b) * ftb * b_p - (1.0 - t_b) * fbb * (1.0 - b_p))
+        i_b = i_b_ota + (b_res_const - b_G_g * x_dst_b)
         acc = acc + (i_b @ Inc_b)
 
         # Shared-sense OTAs (Vref compliance hoisted) + accumulator leg compliance
@@ -251,6 +459,14 @@ def configure_compiled_heun(mode: str = "auto", device=None, logger=None) -> boo
         if _COMPILE_STATE["compliance"] is None:
             _COMPILE_STATE["compliance"] = torch.compile(
                 _heun_step_compliance, backend="inductor", fullgraph=True, dynamic=True,
+            )
+        if _COMPILE_STATE["standard_live"] is None:
+            _COMPILE_STATE["standard_live"] = torch.compile(
+                _heun_step_standard_live, backend="inductor", fullgraph=True, dynamic=True,
+            )
+        if _COMPILE_STATE["compliance_live"] is None:
+            _COMPILE_STATE["compliance_live"] = torch.compile(
+                _heun_step_compliance_live, backend="inductor", fullgraph=True, dynamic=True,
             )
         _COMPILE_STATE["enabled"] = True
         if logger is not None:
@@ -428,9 +644,14 @@ def fast_heun_forward(
     comp = stage._hw_compliance_on()
     geom = _get_stage_geom_cache(stage, device, dtype)
 
-    # 1. Core frozen nonlinear contribution
-    x_core = x0 if x_hold is None else x_hold
-    i_edge_const = stage._compute_i_edge_const(x_core, gate_core_cached)
+    # 1. Core nonlinear contribution. The live variant evaluates this in every
+    # Heun substep; the legacy frozen path remains unchanged.
+    live_core = not stage.freeze_read
+    if live_core:
+        i_edge_const = None
+    else:
+        x_core = x0 if x_hold is None else x_hold
+        i_edge_const = stage._compute_i_edge_const(x_core, gate_core_cached)
 
     # 2. Core linear matrix M_lin = M_resistive - diag(leak)
     if stage._has_resistive:
@@ -512,19 +733,57 @@ def fast_heun_forward(
     n_tail = int(stage.num_nodes) - dst_start
     inc_b = geom["inc_b"]
 
+    core_params = None
+    if live_core:
+        c_a, c_b, c_s, c_gm, c_isat, c_th, _c_g, c_ste, c_abwd, c_alpha, c_beta = _precompute_cell_params(
+            stage.cell_lib, None, stage._has_resistive, dtype,
+        )
+        c_mask = torch.sigmoid(stage.z_logits).unsqueeze(0).to(dtype)
+        c_scale = stage._isat_eff_scale(stage.cell_lib, c_mask.squeeze(0), gate_core_cached)
+        if c_scale is not None:
+            c_scale = c_scale.to(dtype)
+        c_gain = None if gate_core_cached is None else gate_core_cached.to(dtype)
+        c_theta = 0.0 if c_th is None else c_th
+        common = (stage.src, stage.dst, c_a, c_b, c_s, c_gm, c_isat, c_theta,
+                  c_mask, c_gain, c_scale, float(stage.x_max), float(stage.cell_lib._beta_softness),
+                  c_alpha, c_abwd, c_ste)
+        core_params_standard = (stage.src, stage.dst, geom["d_mat"].to(dtype), *common[2:])
+        core_params_compliance = (
+            stage.src, stage.dst, geom["e_dst_f32"].to(dtype),
+            (geom["e_src_f32"].to(dtype) if not stage.read_only_source else torch.zeros_like(geom["e_src_f32"], dtype=dtype)),
+            *common[2:],
+            (stage._one_way_core.to(device=device) if stage._one_way_core is not None else None),
+        )
+        core_params = core_params_compliance if comp else core_params_standard
+
     if comp:
-        # Pre-scatter core FrozenLegs once per stage into [B, N] node tensors.
-        i_pos_f32 = i_edge_const.i_pos.float()
-        i_neg_f32 = i_edge_const.i_neg.float()
-        e_dst_f32 = geom["e_dst_f32"]
-        i_pos_node = i_pos_f32 @ e_dst_f32
-        i_neg_node = i_neg_f32 @ e_dst_f32
-        if not stage.read_only_source:
-            e_src_f32 = geom["e_src_f32"]
-            i_pos_node = i_pos_node + (i_neg_f32 @ e_src_f32)
-            i_neg_node = i_neg_node + (i_pos_f32 @ e_src_f32)
-        i_pos_node = i_pos_node.to(dtype)
-        i_neg_node = i_neg_node.to(dtype)
+        # The frozen path scatters core FrozenLegs once. The live path supplies
+        # zero placeholders because its core currents are evaluated in-kernel.
+        if live_core:
+            i_pos_node = torch.zeros_like(x0)
+            i_neg_node = torch.zeros_like(x0)
+        else:
+            i_pos_f32 = i_edge_const.i_pos.float()
+            i_neg_f32 = i_edge_const.i_neg.float()
+            e_dst_f32 = geom["e_dst_f32"]
+            if stage._one_way_core is None:
+                i_pos_node = i_pos_f32 @ e_dst_f32
+                i_neg_node = i_neg_f32 @ e_dst_f32
+                if not stage.read_only_source:
+                    e_src_f32 = geom["e_src_f32"]
+                    i_pos_node = i_pos_node + (i_neg_f32 @ e_src_f32)
+                    i_neg_node = i_neg_node + (i_pos_f32 @ e_src_f32)
+            else:
+                p_mask = (stage._one_way_core.to(device=device) > 0).to(dtype=dtype).unsqueeze(0)
+                n_mask = 1.0 - p_mask
+                i_pos_node = (i_pos_f32 * p_mask) @ e_dst_f32
+                i_neg_node = (i_neg_f32 * n_mask) @ e_dst_f32
+                if not stage.read_only_source:
+                    e_src_f32 = geom["e_src_f32"]
+                    i_pos_node = i_pos_node + (i_neg_f32 * p_mask) @ e_src_f32
+                    i_neg_node = i_neg_node + (i_pos_f32 * n_mask) @ e_src_f32
+            i_pos_node = i_pos_node.to(dtype)
+            i_neg_node = i_neg_node.to(dtype)
 
         # In hw_compliance mode, _isat_eff_scale scales the OTA legs only (not the shunt).
         if b_scale is not None:
@@ -557,8 +816,16 @@ def fast_heun_forward(
             c_div, dst_start, n_tail, b_abwd, s_abwd,
             lam, scale, x_hard, v_off, k, c0,
         )
-        eager_fn = _heun_step_compliance
-        step_fn = _COMPILE_STATE["compliance"] if _COMPILE_STATE["enabled"] else eager_fn
+        b_one_way_polarity = (stage._one_way_boundary.to(device=device)
+                              if stage._one_way_boundary is not None else None)
+        if live_core:
+            step_args = step_args + (core_params, b_one_way_polarity)
+            eager_fn = _heun_step_compliance_live
+            step_fn = _COMPILE_STATE["compliance_live"] if _COMPILE_STATE["enabled"] else eager_fn
+        else:
+            step_args = step_args + (b_one_way_polarity,)
+            eager_fn = _heun_step_compliance
+            step_fn = _COMPILE_STATE["compliance"] if _COMPILE_STATE["enabled"] else eager_fn
     else:
         # In standard mode, _clamp_isat_eff scales the full dynamic family current (tanh + shunt).
         if b_scale is not None:
@@ -590,8 +857,13 @@ def fast_heun_forward(
             float(stage.x_max), float(stage.clip_current), clip_s, c_div, dst_start, n_tail,
             b_alpha, b_abwd, b_ste, b_beta, s_alpha, s_abwd, s_ste, s_beta,
         )
-        eager_fn = _heun_step_standard
-        step_fn = _COMPILE_STATE["standard"] if _COMPILE_STATE["enabled"] else eager_fn
+        if live_core:
+            step_args = step_args + (core_params,)
+            eager_fn = _heun_step_standard_live
+            step_fn = _COMPILE_STATE["standard_live"] if _COMPILE_STATE["enabled"] else eager_fn
+        else:
+            eager_fn = _heun_step_standard
+            step_fn = _COMPILE_STATE["standard"] if _COMPILE_STATE["enabled"] else eager_fn
 
     x = x0
     traj_chunks = [x] if store_trajectory else None

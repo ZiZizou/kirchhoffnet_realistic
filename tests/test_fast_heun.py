@@ -763,3 +763,86 @@ def test_check_resume_hw_hash_warns_when_absent_and_raises_on_mismatch(caplog):
             "eda59b5b6e0c",
             current_preset="phase3a_core",
         )
+
+
+@pytest.mark.parametrize("preset", ["phase3a_core", "phase3a_full"])
+def test_live_core_fast_heun_matches_legacy_full_seven_stage(preset):
+    """Live-core Heun matches rhs() across all seven stages, forward and backward."""
+    torch.manual_seed(912)
+    fast_net = _build_ctle_net(preset, steps_per_stage=8, num_stages=7)
+    ref_net = copy.deepcopy(fast_net)
+    for stage in fast_net.core.stages:
+        stage.freeze_read = False
+    for stage in ref_net.core.stages:
+        stage.freeze_read = False
+        stage.rhs = type(stage).rhs.__get__(stage)
+
+    fast_states = []
+    ref_states = []
+    fast_hooks = [stage.register_forward_hook(
+        lambda _module, _args, result, out=fast_states: out.append(result[0])
+    ) for stage in fast_net.core.stages]
+    ref_hooks = [stage.register_forward_hook(
+        lambda _module, _args, result, out=ref_states: out.append(result[0])
+    ) for stage in ref_net.core.stages]
+    x = torch.rand(5, 4) + 0.2
+    fast_logits, _ = fast_net(x)
+    ref_logits, _ = ref_net(x)
+    fast_loss = fast_logits.square().mean()
+    ref_loss = ref_logits.square().mean()
+    fast_loss.backward()
+    ref_loss.backward()
+    for hook in fast_hooks + ref_hooks:
+        hook.remove()
+
+    assert len(fast_states) == len(ref_states) == 7
+    torch.testing.assert_close(fast_logits, ref_logits, rtol=1e-4, atol=1e-5)
+    for fast_state, ref_state in zip(fast_states, ref_states):
+        torch.testing.assert_close(fast_state, ref_state, rtol=1e-4, atol=1e-5)
+    for (name_fast, p_fast), (name_ref, p_ref) in zip(
+        fast_net.named_parameters(), ref_net.named_parameters(),
+    ):
+        assert name_fast == name_ref
+        if p_fast.grad is None and p_ref.grad is None:
+            continue
+        assert p_fast.grad is not None and p_ref.grad is not None, name_fast
+        torch.testing.assert_close(
+            p_fast.grad, p_ref.grad, rtol=2e-4, atol=2e-5,
+            msg=lambda message, name=name_fast: f"{name}: {message}",
+        )
+
+
+def test_live_core_unsupported_vca_shunt_falls_back():
+    net = _build_ctle_net("phase3a_full", steps_per_stage=4, num_stages=1)
+    stage = net.core.stages[0]
+    stage.freeze_read = False
+    stage.vca_gate_shunt = True
+    x = torch.zeros(2, stage.num_nodes, dtype=torch.float32)
+    u = torch.zeros(2, 4, dtype=torch.float32)
+    assert stage.edge_gain("core", u) is not None
+    assert not stage._can_use_fast_heun(x, u, stage.edge_gain("core", u))
+
+
+@pytest.mark.parametrize("freeze_read", [True, False])
+def test_fast_heun_one_way_matches_legacy_rhs_and_checkpoint_state(freeze_read):
+    torch.manual_seed(19)
+    net = _build_ctle_net("phase3a_full_oneway", steps_per_stage=7, num_stages=2)
+    stage = net.core.stages[0]
+    stage.freeze_read = freeze_read
+    ref = copy.deepcopy(stage)
+    assert set(stage.state_dict()) == set(ref.state_dict())
+    ref.load_state_dict(stage.state_dict())
+    assert not any("one_way" in key for key in stage.state_dict())
+    x0 = torch.randn(8, stage.num_nodes, dtype=torch.float32)
+    u = torch.randn(8, 4, dtype=torch.float32)
+    y_fast, _ = stage(x0, t_span=0.6658, num_steps=7, store_trajectory=False, u=u)
+    (y_fast.square().mean()).backward()
+    y_ref, _ = _run_generic_rhs_stage(ref, x0, 0.6658, 7, False, u)
+    y_ref.square().mean().backward()
+    torch.testing.assert_close(y_fast, y_ref, rtol=1e-4, atol=1e-5)
+    for (name, p_fast), (name_ref, p_ref) in zip(stage.named_parameters(), ref.named_parameters()):
+        assert name == name_ref
+        if p_fast.grad is None and p_ref.grad is None:
+            continue
+        assert p_fast.grad is not None and p_ref.grad is not None, name
+        torch.testing.assert_close(p_fast.grad, p_ref.grad, rtol=2e-4, atol=2e-5, msg=lambda m, n=name: f"{n}: {m}")

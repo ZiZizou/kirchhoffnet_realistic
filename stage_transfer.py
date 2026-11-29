@@ -27,7 +27,7 @@ import torch.nn.functional as F
 
 __all__ = ["StageTransfer", "STAGE_TRANSFER_VALID_ACTIVATIONS"]
 
-STAGE_TRANSFER_VALID_ACTIVATIONS = ("none", "relu", "residual", "residual_mixing", "residual-relu-tanh")
+STAGE_TRANSFER_VALID_ACTIVATIONS = ("none", "identity", "relu", "residual", "residual_mixing", "residual-relu-tanh")
 
 
 class StageTransfer(nn.Module):

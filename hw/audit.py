@@ -77,7 +77,10 @@ def load_model(checkpoint: Optional[str], hw: Optional[HWConfig], dtype=torch.fl
     """
     import checkpoints as ck
     cfg = copy.deepcopy(ck.PAPER_CONFIG)
-    cfg.update(arch or {})
+    overrides = dict(arch or {})
+    build_overrides = overrides.pop("build", {})
+    cfg.update(overrides)
+    cfg["build"].update(build_overrides)
     cfg["build"] = dict(cfg["build"], hw=hw_or_none(hw))
     if checkpoint is None:
         return ck.PaperStudent(cfg).to(dtype=dtype).eval()
@@ -437,6 +440,13 @@ def arch_overrides_from_args(a) -> dict:
         arch["gm_max"] = float(a.kn_gm_max)
     if getattr(a, "kn_steps_per_stage", None) is not None:
         arch["num_steps_per_stage"] = int(a.kn_steps_per_stage)
+    build = {}
+    if getattr(a, "kn_interstage_activation", None) is not None:
+        build["interstage_activation"] = a.kn_interstage_activation
+    if getattr(a, "kn_no_freeze_read", False):
+        build["freeze_read"] = False
+    if build:
+        arch["build"] = build
     return arch
 
 
@@ -462,6 +472,9 @@ def _audit_parser() -> argparse.ArgumentParser:
                     help="Heun steps per stage the model was trained with (paper 10; "
                          "hardware rungs use 40). Not stored in the checkpoint. "
                          "Default None leaves checkpoints.PAPER_CONFIG unchanged.")
+    from stage_transfer import STAGE_TRANSFER_VALID_ACTIVATIONS
+    ap.add_argument("--kn-interstage-activation", choices=STAGE_TRANSFER_VALID_ACTIVATIONS, default=None)
+    ap.add_argument("--kn-no-freeze-read", action="store_true", default=False)
     parse_hw_args(ap)
     return ap
 

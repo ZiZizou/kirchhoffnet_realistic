@@ -693,6 +693,9 @@ try:
     _bo_parser.add_argument('--common-eval-seed', type=int, default=None)
     _bo_parser.add_argument('--earlystop-eval-every', type=int, default=None)
     _bo_parser.add_argument('--kn-steps-per-stage', type=int, default=None, help='Override Heun steps per stage (positive integer).')
+    from stage_transfer import STAGE_TRANSFER_VALID_ACTIVATIONS as _STAGE_TRANSFER_ACTIVATIONS
+    _bo_parser.add_argument('--kn-interstage-activation', choices=_STAGE_TRANSFER_ACTIVATIONS, default=KN_INTERSTAGE_ACTIVATION)
+    _bo_parser.add_argument('--kn-no-freeze-read', action='store_false', dest='kn_freeze_read', default=KN_FREEZE_READ)
     _bo_parser.add_argument('--resume', type=str, default=None, help='Resume Phase-A training from phase_a_last.pt.')
     _bo_parser.add_argument('--compile-mode', choices=['auto', 'on', 'off'], default='auto',
                             help='Compile hoisted Heun step on CUDA sm_70+ GPUs like T4; auto-skips on P100/CPU.')
@@ -814,6 +817,8 @@ try:
     # so the ``except Exception`` below cannot demote it to a warning).
     add_entry_hw_args(_bo_parser)
     _bo_args, _ = parse_known_args_hw_guarded(_bo_parser)
+    KN_INTERSTAGE_ACTIVATION = _bo_args.kn_interstage_activation
+    KN_FREEZE_READ = _bo_args.kn_freeze_read
     # Phase-A request flag (plan phase-a-fixes, bug 1): when set, the
     # checkpoint restore below MUST be skipped so a stale shared-default
     # checkpoint (e.g. /home/annaik/.../dagger_checkpoint.pt from a prior

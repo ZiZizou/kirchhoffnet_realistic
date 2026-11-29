@@ -40,6 +40,22 @@ STIFFNESS_LIMIT = 2.0    # 3.3  Heun is unstable above dt*lambda = 2
 MISMATCH_DEFAULT = {"isat": 0.05, "g": 0.10, "a": 0.01, "b": 0.01, "theta": 0.1}
 MISMATCH_KEYS = tuple(MISMATCH_DEFAULT)
 MISMATCH_SEED = 0            # default seed of the per-slot mismatch draws (reproducible)
+ONE_WAY_EDGE_SEED = 314159   # deterministic polarity allocation for one-way OTA families
+
+
+def one_way_polarity(n_edges: int, family: str) -> torch.Tensor:
+    """Deterministic balanced per-edge polarity (+1=P, -1=N), without model state."""
+    family_offset = {"core": 0, "boundary": 1}.get(str(family))
+    if family_offset is None:
+        raise ValueError(f"one-way polarity is not defined for family {family!r}")
+    n_edges = int(n_edges)
+    if n_edges < 0:
+        raise ValueError("n_edges must be non-negative")
+    gen = torch.Generator(device="cpu").manual_seed(ONE_WAY_EDGE_SEED + family_offset)
+    order = torch.randperm(n_edges, generator=gen)
+    polarity = torch.ones(n_edges, dtype=torch.int8)
+    polarity[order[n_edges // 2:]] = -1
+    return polarity
 
 XBAR_MODES = ("signed", "offset_binary", "differential")
 GLN_DELTA_MAX_DEFAULT = math.log(4.0)   # 3.10: +-47 mV at the tail gate (16:1 range)
@@ -60,6 +76,7 @@ class HWConstraints:
     hw_slope_g_min: float = G_MIN                   # 3.2 attenuation floor
     hw_ic_coupling: bool = False                    # 3.3
     hw_compliance: bool = False                     # 3.4
+    hw_one_way_edges: bool = False                  # 3.4: one current-mirror leg per core/boundary edge
     hw_clamp_transfer: bool = False                 # 3.4
     hw_no_alpha: bool = False                       # 3.5
     hw_alpha_bwd: float = 0.0                       # 3.5
@@ -104,6 +121,8 @@ class HWConstraints:
             v = getattr(self, name)
             if v is not None and (int(v) != v or int(v) < 1):
                 raise ValueError(f"{name} must be None or an int >= 1, got {v!r}")
+        if self.hw_one_way_edges and not self.hw_compliance:
+            raise ValueError("hw_one_way_edges requires hw_compliance=True")
         if self.hw_ic_coupling and not self.hw_slope_bound:
             raise ValueError("hw_ic_coupling needs hw_slope_bound (gm_eff = s_max*f_IC*g is the 3.2 formula "
                              "with f active)")
@@ -277,7 +296,8 @@ def leg_factors(x_n: torch.Tensor, units: HWUnits, rail: bool = True,
 
 
 def compliance_legs(i_p: torch.Tensor, i_n: torch.Tensor, x_d: torch.Tensor,
-                    x_s: Optional[torch.Tensor], units: HWUnits, rail: bool = True, **kw):
+                    x_s: Optional[torch.Tensor], units: HWUnits, rail: bool = True,
+                    one_way_polarity: Optional[torch.Tensor] = None, **kw):
     """Current into the destination and source node of one OTA edge after compliance.
 
     ``i_p = Isat (1 + t)/2`` and ``i_n = Isat (1 - t)/2`` are the pre-compliance branch currents
@@ -288,11 +308,21 @@ def compliance_legs(i_p: torch.Tensor, i_n: torch.Tensor, x_d: torch.Tensor,
     ``x_s=None`` (an ideal source terminal) returns ``(into_dst, None)``.
     """
     ftd, fbd = leg_factors(x_d, units, rail, **kw)
-    into_d = i_p * ftd - i_n * fbd
+    if one_way_polarity is None:
+        into_d = i_p * ftd - i_n * fbd
+    else:
+        p_only = (one_way_polarity > 0).to(device=i_p.device, dtype=i_p.dtype).unsqueeze(0)
+        n_only = 1.0 - p_only
+        into_d = (i_p * p_only) * ftd - (i_n * n_only) * fbd
     if x_s is None:
         return into_d, None
     fts, fbs = leg_factors(x_s, units, rail, **kw)
-    return into_d, i_n * fts - i_p * fbs
+    if one_way_polarity is None:
+        into_s = i_n * fts - i_p * fbs
+    else:
+        # Keep the same physical P or N mirror at both edge terminals.
+        into_s = (i_n * p_only) * fts - (i_p * n_only) * fbs
+    return into_d, into_s
 
 
 # ---------------------------------------------------------------------------

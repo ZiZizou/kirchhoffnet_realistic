@@ -159,3 +159,23 @@ def test_kn_steps_per_stage_flag_sets_stage_num_steps():
     m40 = A.load_model(None, None, arch=arch40)
     assert all(num_steps == 40 for num_steps in m40.net.core.stage_steps)
     assert len(m40.net.core.stage_steps) == len(m40.net.core.stages)
+
+
+def test_interstage_and_freeze_arch_overrides_roundtrip(tmp_path):
+    """Audit architecture overrides must rebuild and reload matching checkpoint layouts."""
+    for flags, expected_activation, expected_freeze in (
+        (["--kn-interstage-activation", "identity"], "identity", True),
+        (["--kn-no-freeze-read"], "residual-relu-tanh", False),
+    ):
+        args = A._audit_parser().parse_args(["--checkpoint", "unused.pt", *flags])
+        arch = A.arch_overrides_from_args(args)
+        model = A.load_model(None, None, arch=arch)
+        assert all(t.activation == expected_activation for t in model.net.core.transfers)
+        assert model.net.post_readout_transfer.activation == "residual-relu-tanh"
+        assert all(st.freeze_read is expected_freeze for st in model.net.core.stages)
+        path = tmp_path / f"model_{expected_activation}_{expected_freeze}.pt"
+        torch.save(model.state_dict(), path)
+        loaded = A.load_model(str(path), None, arch=arch)
+        assert all(t.activation == expected_activation for t in loaded.net.core.transfers)
+        assert loaded.net.post_readout_transfer.activation == "residual-relu-tanh"
+        assert all(st.freeze_read is expected_freeze for st in loaded.net.core.stages)

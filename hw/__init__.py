@@ -135,7 +135,11 @@ class HWConfig:
 
     def hash(self) -> str:
         """Stable 12-hex digest of the full configuration (for study fingerprints)."""
-        s = json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":"))
+        data = self.to_dict()
+        # Default-off flag additions must not change historical preset fingerprints.
+        if not data["constraints"].get("hw_one_way_edges", False):
+            data["constraints"].pop("hw_one_way_edges", None)
+        s = json.dumps(data, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(s.encode()).hexdigest()[:12]
 
     def copy(self) -> "HWConfig":

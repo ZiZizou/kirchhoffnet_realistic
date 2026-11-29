@@ -40,6 +40,7 @@ from hw.constraints import (
     stiffness_dt_lambda,
     vref_map,
     xbar_map,
+    one_way_polarity,
 )
 from hw.units import HWUnits
 
@@ -316,6 +317,12 @@ output_ode_src: list[int] | None = None,
 
         self.register_buffer("src", torch.tensor(src, dtype=torch.long))
         self.register_buffer("dst", torch.tensor(dst, dtype=torch.long))
+        # Derived ordinary attributes, intentionally absent from state_dict.
+        if self.hw_constraints is not None and self.hw_constraints.hw_one_way_edges:
+            self._one_way_core = one_way_polarity(len(src), "core")
+            self._one_way_boundary = one_way_polarity(len(boundary_dst or ()), "boundary")
+        else:
+            self._one_way_core = self._one_way_boundary = None
 
         if self.leak_mode == "programmable":
             self.raw_leak = nn.Parameter(torch.full((num_nodes,), float(INIT["raw_leak_init"])))
@@ -1267,7 +1274,7 @@ output_ode_src: list[int] | None = None,
             into_dst, into_src = compliance_legs(
                 i_pos, i_neg, x_dst,
                 None if self.read_only_source else x_src,
-                self._hw_units(),
+                self._hw_units(), one_way_polarity=(self._one_way_core if self.hw_constraints.hw_one_way_edges else None),
             )
             acc = torch.zeros_like(x, dtype=torch.float32)
             acc.index_add_(1, self.dst, into_dst.float())
@@ -1330,7 +1337,7 @@ output_ode_src: list[int] | None = None,
                 into_dst, into_src = compliance_legs(
                     i_edge_const.i_pos, i_edge_const.i_neg, x_dst,
                     None if self.read_only_source else x_src,
-                    self._hw_units(),
+                    self._hw_units(), one_way_polarity=(self._one_way_core if self.hw_constraints.hw_one_way_edges else None),
                 )
                 acc = torch.zeros_like(x, dtype=torch.float32)
                 acc.index_add_(1, self.dst, into_dst.float())
@@ -1392,7 +1399,8 @@ output_ode_src: list[int] | None = None,
                     i_pos = i_pos * scale
                     i_neg = i_neg * scale
                 into_dst, _ = compliance_legs(
-                    i_pos, i_neg, x_dst_b, None, self._hw_units())
+                    i_pos, i_neg, x_dst_b, None, self._hw_units(),
+                    one_way_polarity=(self._one_way_boundary if self.hw_constraints.hw_one_way_edges else None))
                 i_boundary_f32 = into_dst.float()
                 # The parallel resistive shunt is a conductor, not an OTA leg:
                 # it is not rolled off by the rails.
@@ -1447,7 +1455,8 @@ output_ode_src: list[int] | None = None,
                     # rail factors are evaluated live on the current x.
                     into_dst, _ = compliance_legs(
                         i_boundary_const.i_pos, i_boundary_const.i_neg,
-                        x_dst_b, None, self._hw_units())
+                        x_dst_b, None, self._hw_units(),
+                        one_way_polarity=(self._one_way_boundary if self.hw_constraints.hw_one_way_edges else None))
                     acc_b_c = torch.zeros_like(x, dtype=torch.float32)
                     acc_b_c.index_add_(1, self.boundary_dst, into_dst.float())
                     acc = (acc.float() + acc_b_c).to(dtype=x.dtype)
@@ -1682,7 +1691,7 @@ output_ode_src: list[int] | None = None,
         """True when this stage matches the fast hoisted Heun engine invariants."""
         if "rhs" in self.__dict__:
             return False
-        if not self.freeze_read or self.freeze_boundary or self.freeze_temporal_read:
+        if self.freeze_boundary or self.freeze_temporal_read:
             return False
         if self._has_output_ode:
             return False

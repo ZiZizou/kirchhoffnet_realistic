@@ -237,6 +237,10 @@ def build_param_table(model, mode="legacy", hw=None) -> dict:
 
 def export_model(model, out, mode="legacy", fabric="timemux", specs=16, hw_config=None, hw=None):
     """Export an already-built KirchhoffNetWithIO (paper or custom architecture)."""
+    from hw.constraints import net_hw
+    built_hw = net_hw(getattr(model, "net", model))
+    if built_hw is not None and built_hw.constraints.hw_one_way_edges:
+        raise NotImplementedError("Spectre export does not support hw_one_way_edges")
     if mode not in {"legacy", "hw"} or fabric not in {"timemux", "copies"}:
         raise ValueError("mode must be legacy|hw and fabric timemux|copies")
     from fnmatch import fnmatchcase

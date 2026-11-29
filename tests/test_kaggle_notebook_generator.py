@@ -125,3 +125,19 @@ def test_cell7_audit_passes_steps_and_plots_finite_points():
     assert cell6.index("spec_from_file_location") < cell6.index("rungs = {")
     assert cell6.index("def _warn_resume_epoch") < cell6.index("rungs = {")
     assert cell6.index("def _check_external_hw") < cell6.index("rungs = {")
+
+
+def test_notebook_queue_contract_and_cells_are_parseable():
+    notebook = json.loads(NOTEBOOK.read_text(encoding="utf-8"))
+    cells = ["".join(cell.get("source", [])) for cell in notebook["cells"]]
+    for idx, cell in enumerate(notebook["cells"]):
+        if cell["cell_type"] == "code":
+            ast.parse("".join(cell["source"]), filename=f"cell_{idx}")
+    assert "KNB_RUNS" in cells[1] and "KNB_SESSION_HOURS" in cells[1]
+    assert "def train_one(rung, seed, max_hours)" in cells[6]
+    assert "--hw-preset" in cells[6]
+    for flag in ("--kn-steps-per-stage", "--compile-mode", "--max-hours", "--resume", "--kn-isat-max"):
+        assert flag in cells[6]
+    assert "def evaluate_one(rung, seed, run_dir)" in cells[7]
+    assert "parse_runs(RUNS, RUNG, SEED)" in cells[7]
+    assert "raise RuntimeError" in cells[-1]

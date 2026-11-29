@@ -13,9 +13,14 @@ def cell(kind, text):
             **({"execution_count": None, "outputs": []} if kind == "code" else {})}
 
 cells = [
-cell("markdown", "# KirchhoffNet hardware retraining ladder\nOne rung per session; set `KNB_*` environment variables before headless execution.\n"),
+cell("markdown", "# KirchhoffNet hardware retraining ladder\nRun one rung per session, or queue `RUNG:SEED` items with `KNB_RUNS`; set `KNB_*` environment variables before headless execution.\n"),
 cell("code", '''import os
+import time
 from pathlib import Path
+SESSION_T0 = time.time()
+RUNS = os.getenv("KNB_RUNS", "")
+SESSION_HOURS = float(os.getenv("KNB_SESSION_HOURS", "11.0"))
+MIN_RUN_HOURS = float(os.getenv("KNB_MIN_RUN_HOURS", "0.75"))
 RUNG = os.getenv("KNB_RUNG", "R0")
 EPOCHS = int(os.getenv("KNB_EPOCHS", "300"))
 SEED = int(os.getenv("KNB_SEED", "100"))
@@ -129,18 +134,22 @@ eval_out = subprocess.check_output(eval_cmd, cwd=repo, text=True)
 print(eval_out)
 assert "val= 8.05%" in eval_out and "test= 8.15%" in eval_out
 '''),
-cell("code", '''# Execute one ladder rung. Stream output to console and durable log as it arrives.
+cell("code", '''# Define one rung trainer. Stream output to console and durable log as it arrives.
 import importlib.util
 import shutil
 from datetime import datetime
 
-# Load by file path. scripts/ has no __init__.py, so a site-packages "scripts"
-# package can shadow a package import of this module.
+# Load helpers by file path; scripts/ has no __init__.py.
 _resume_spec = importlib.util.spec_from_file_location("resume_lookup", repo / "scripts/kaggle/resume_lookup.py")
 _resume_mod = importlib.util.module_from_spec(_resume_spec)
 _resume_spec.loader.exec_module(_resume_mod)
 find_phase_a_checkpoints = _resume_mod.find_phase_a_checkpoints
 compare_resume_hw_config = _resume_mod.compare_resume_hw_config
+_queue_spec = importlib.util.spec_from_file_location("run_queue", repo / "scripts/kaggle/run_queue.py")
+_queue_mod = importlib.util.module_from_spec(_queue_spec)
+_queue_spec.loader.exec_module(_queue_mod)
+parse_runs = _queue_mod.parse_runs
+item_budget = _queue_mod.item_budget
 
 def _warn_resume_epoch(path):
     ckpt = torch.load(path, map_location="cpu", weights_only=False)
@@ -151,106 +160,139 @@ def _warn_resume_epoch(path):
     return ckpt
 
 def _check_external_hw(chosen, preset):
-    # Trainer rewrites run_dir/hw_config.json at startup, so copying the sibling
-    # is a no-op. Compare it to the preset this rung will train under instead.
     print(compare_resume_hw_config(chosen.parent / "hw_config.json", preset))
 
 rungs = {"R0": None, "R1": "phase3a_core", "R1d": "phase3a_core_diff", "R2": "phase3a_full", "R3": "phase3b_tm"}
-if RUNG not in rungs: raise ValueError(f"RUNG must be one of {list(rungs)}")
-run_dir = Path(OUT_DIR) / f"{RUNG}_seed{SEED}"
-run_dir.mkdir(parents=True, exist_ok=True)
-cmd = [sys.executable, "dagger-nuance-distillation-kirchhoffnet.py",
- "--canonical-dataset", DATA_CANONICAL, "--phase-a-epochs", str(EPOCHS),
- "--kn-num-stages", "7", "--kn-num-hidden", "11", "--kn-small-world-k", "2", "--kn-small-world-p", "0.2", "--kn-vca-rank", "3",
- "--kn-x-max", "4", "--kn-gm-max", "4.241970", "--kn-isat-max", "16" if rungs[RUNG] else "28.68855",
- "--kn-mapper-lr-scale", "1", "--kn-struct-lr-scale", "4", "--kn-dyn-lr-scale", "1",
- "--lr", str(LR if RUNG != "R0" else float(os.getenv("KNB_LR", "0.007069359"))), "--weight-decay", "0.006087302", "--batch-size", str(BATCH_SIZE), "--earlystop-eval-every", "5",
- "--phase-a-validity-weight", "0.3", "--phase-a-validity-ramp-start", "10", "--phase-a-validity-ramp-epochs", "30",
- "--phase-a-mlp-weight", "1", "--phase-a-fwd-weight", "1", "--phase-a-power-weight", "0.0005", "--phase-a-power-norm", "train_mean",
- "--kn-readout", "shared-x2", "--kn-learnable-clip-sharpness", "--kn-gln-rails", "--kn-gln-B", "4", "--kn-gln-rank", "2", "--kn-gln-families", "boundary,readout",
- "--t-span", "4.660583", "--boundary-fan-out", '{"0": [0, 4], "1": [1, 5], "2": [2, 6], "3": [3, 7]}',
- "--phase-a-mlp-teacher-ckpt", str(TEACHER_CKPT),
- "--teacher-dir", TEACHER_DIR, "--data-dir", CSV_DIR, "--device", "cuda" if torch.cuda.is_available() else "cpu",
- "--compile-mode", COMPILE,
- "--seed", str(SEED), "--output", str(run_dir)]
-if MAX_HOURS > 0: cmd += ["--max-hours", str(MAX_HOURS)]
-if RUNG != "R0": cmd += ["--kn-steps-per-stage", str(STEPS_PER_STAGE)]
-if rungs[RUNG]: cmd += ["--hw-preset", rungs[RUNG]]
-if SMOKE: cmd += ["--phase-a-sample-limit", "32"]
-resume_path = ""
-if RESUME.strip().lower() == "auto":
-    local = run_dir / "phase_a_last.pt"
-    if local.is_file():
-        resume_path = str(local)
-        print("resuming from:", resume_path)
-        _warn_resume_epoch(resume_path)
-    else:
-        cands = find_phase_a_checkpoints(RESUME_SEARCH_ROOT, RUNG, SEED)
-        if not cands:
-            print(f"KNB_RESUME=auto: no phase_a_last.pt in {run_dir} or under {RESUME_SEARCH_ROOT} for {RUNG}_seed{SEED}")
-        else:
-            if len(cands) > 1:
-                print("multiple phase_a_last.pt candidates (newest first):")
-                for cand in cands:
-                    print(" ", cand, "mtime", cand.stat().st_mtime)
-            chosen = cands[0]
-            print("chosen external checkpoint:", chosen)
-            _warn_resume_epoch(chosen)
-            _check_external_hw(chosen, rungs[RUNG])
-            shutil.copy2(chosen, local)
+
+def train_one(rung, seed, max_hours):
+    if rung not in rungs: raise ValueError(f"RUNG must be one of {list(rungs)}")
+    run_dir = Path(OUT_DIR) / f"{rung}_seed{seed}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    lr = float(os.getenv("KNB_LR", "0.007069359" if rung == "R0" else "0.03"))
+    cmd = [sys.executable, "dagger-nuance-distillation-kirchhoffnet.py",
+     "--canonical-dataset", DATA_CANONICAL, "--phase-a-epochs", str(EPOCHS),
+     "--kn-num-stages", "7", "--kn-num-hidden", "11", "--kn-small-world-k", "2", "--kn-small-world-p", "0.2", "--kn-vca-rank", "3",
+     "--kn-x-max", "4", "--kn-gm-max", "4.241970", "--kn-isat-max", "16" if rungs[rung] else "28.68855",
+     "--kn-mapper-lr-scale", "1", "--kn-struct-lr-scale", "4", "--kn-dyn-lr-scale", "1",
+     "--lr", str(lr), "--weight-decay", "0.006087302", "--batch-size", str(BATCH_SIZE), "--earlystop-eval-every", "5",
+     "--phase-a-validity-weight", "0.3", "--phase-a-validity-ramp-start", "10", "--phase-a-validity-ramp-epochs", "30",
+     "--phase-a-mlp-weight", "1", "--phase-a-fwd-weight", "1", "--phase-a-power-weight", "0.0005", "--phase-a-power-norm", "train_mean",
+     "--kn-readout", "shared-x2", "--kn-learnable-clip-sharpness", "--kn-gln-rails", "--kn-gln-B", "4", "--kn-gln-rank", "2", "--kn-gln-families", "boundary,readout",
+     "--t-span", "4.660583", "--boundary-fan-out", '{"0": [0, 4], "1": [1, 5], "2": [2, 6], "3": [3, 7]}',
+     "--phase-a-mlp-teacher-ckpt", str(TEACHER_CKPT),
+     "--teacher-dir", TEACHER_DIR, "--data-dir", CSV_DIR, "--device", "cuda" if torch.cuda.is_available() else "cpu",
+     "--compile-mode", COMPILE, "--seed", str(seed), "--output", str(run_dir)]
+    if max_hours > 0: cmd += ["--max-hours", str(max_hours)]
+    if rung != "R0": cmd += ["--kn-steps-per-stage", str(STEPS_PER_STAGE)]
+    if rungs[rung]: cmd += ["--hw-preset", rungs[rung]]
+    if SMOKE: cmd += ["--phase-a-sample-limit", "32"]
+    resume_path = ""
+    if RESUME.strip().lower() == "auto":
+        local = run_dir / "phase_a_last.pt"
+        if local.is_file():
             resume_path = str(local)
             print("resuming from:", resume_path)
-elif RESUME.strip():
-    resume_path = RESUME.strip()
-    print("resuming from:", resume_path)
-    try:
-        _warn_resume_epoch(resume_path)
-    except Exception as exc:
-        print("WARNING: could not read resume checkpoint epoch:", exc)
-if resume_path:
-    cmd += ["--resume", resume_path]
-log_path = run_dir / "train.log"
-with open(log_path, "a", buffering=1) as log:
-    proc = subprocess.Popen(cmd, cwd=repo, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
-    for line in proc.stdout:
-        print(line, end=""); log.write(line)
-    code = proc.wait()
-if code: raise subprocess.CalledProcessError(code, cmd)
-print("finished", datetime.now().isoformat(), run_dir)
+            _warn_resume_epoch(resume_path)
+        else:
+            cands = find_phase_a_checkpoints(RESUME_SEARCH_ROOT, rung, seed)
+            if not cands:
+                print(f"KNB_RESUME=auto: no phase_a_last.pt in {run_dir} or under {RESUME_SEARCH_ROOT} for {rung}_seed{seed}")
+            else:
+                if len(cands) > 1:
+                    print("multiple phase_a_last.pt candidates (newest first):")
+                    for cand in cands: print(" ", cand, "mtime", cand.stat().st_mtime)
+                chosen = cands[0]
+                print("chosen external checkpoint:", chosen)
+                _warn_resume_epoch(chosen)
+                _check_external_hw(chosen, rungs[rung])
+                shutil.copy2(chosen, local)
+                resume_path = str(local)
+                print("resuming from:", resume_path)
+    elif RESUME.strip():
+        resume_path = RESUME.strip()
+        print("resuming from:", resume_path)
+        try: _warn_resume_epoch(resume_path)
+        except Exception as exc: print("WARNING: could not read resume checkpoint epoch:", exc)
+    if resume_path: cmd += ["--resume", resume_path]
+    log_path = run_dir / "train.log"
+    with open(log_path, "a", buffering=1) as log:
+        proc = subprocess.Popen(cmd, cwd=repo, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+        for line in proc.stdout:
+            print(line, end=""); log.write(line)
+        code = proc.wait()
+    if code: raise subprocess.CalledProcessError(code, cmd)
+    print("finished", datetime.now().isoformat(), run_dir)
+    return run_dir
 '''),
-cell("code", '''# Evaluate the final best model against the canonical 10% failure rule.
-import json, csv, math
-history_file = run_dir / "phase_a_history.json"
-hist = json.loads(history_file.read_text())
-if hist.get("stopped_by_time_budget"):
-    print(f"NOTE: stopped cleanly at wall-clock budget after {hist.get('completed_epochs')}/{EPOCHS} epochs; set KNB_RESUME='auto' (or path to {run_dir / 'phase_a_last.pt'}) in the next session to continue.")
-final = hist["final"]
-for split in ("train", "val", "test"):
-    rate = final[split]["failure_rate"]
-    print(split, f"failure rate at DEGRADE_REL_THRESHOLD=10%: {rate*100:.3f}%")
-    assert math.isfinite(rate), f"{split} evaluation is non-finite"
-best = run_dir / "phase_a_best.pt"
-if rungs[RUNG]:
-    audit = [sys.executable, "-m", "hw.audit", "--checkpoint", str(best), "--kn-isat-max", "16", "--kn-gm-max", "4.241970", "--kn-steps-per-stage", str(STEPS_PER_STAGE), "--canonical", DATA_CANONICAL, "--json", str(run_dir / "hw_audit.json")]
-    subprocess.run(audit, cwd=repo, check=True)
-try:
-    import matplotlib.pyplot as plt
-    import numpy as np
-    h = hist["history"]
-    for key in ("train_loss", "val_loss", "val_failure_rate"):
-        ep = np.asarray(h["epoch"], dtype=float)
-        y = np.asarray(h[key], dtype=float)
-        finite = np.isfinite(ep) & np.isfinite(y)
-        plt.figure(); plt.plot(ep[finite], y[finite]); plt.xlabel("epoch"); plt.ylabel(key); plt.grid(True)
-        plt.savefig(run_dir / f"{key}.png", dpi=140, bbox_inches="tight"); plt.close()
-except Exception as exc: print("plot warning", exc)
-result = {"rung": RUNG, "seed": SEED, "lr": LR, "epochs": EPOCHS, **{f"{s}_failure": final[s]["failure_rate"] for s in ("train", "val", "test")}, "checkpoint": str(best)}
-csv_path = Path(OUT_DIR) / "results.csv"
-with open(csv_path, "a", newline="") as f:
-    writer = csv.DictWriter(f, fieldnames=list(result))
-    if csv_path.stat().st_size == 0: writer.writeheader()
-    writer.writerow(result)
-print(result)
+cell("code", '''# Evaluate each best model against the canonical 10% failure rule.
+import json, csv, math, traceback
+
+def evaluate_one(rung, seed, run_dir):
+    history_file = run_dir / "phase_a_history.json"
+    hist = json.loads(history_file.read_text())
+    if hist.get("stopped_by_time_budget"):
+        print(f"NOTE: stopped cleanly at wall-clock budget after {hist.get('completed_epochs')}/{EPOCHS} epochs; set KNB_RESUME='auto' (or path to {run_dir / 'phase_a_last.pt'}) to continue.")
+    final = hist["final"]
+    for split in ("train", "val", "test"):
+        rate = final[split]["failure_rate"]
+        print(split, f"failure rate at DEGRADE_REL_THRESHOLD=10%: {rate*100:.3f}%")
+        assert math.isfinite(rate), f"{split} evaluation is non-finite"
+    best = run_dir / "phase_a_best.pt"
+    if rungs[rung]:
+        audit = [sys.executable, "-m", "hw.audit", "--checkpoint", str(best), "--kn-isat-max", "16", "--kn-gm-max", "4.241970", "--kn-steps-per-stage", str(STEPS_PER_STAGE), "--canonical", DATA_CANONICAL, "--json", str(run_dir / "hw_audit.json")]
+        subprocess.run(audit, cwd=repo, check=True)
+    try:
+        import matplotlib.pyplot as plt
+        import numpy as np
+        h = hist["history"]
+        for key in ("train_loss", "val_loss", "val_failure_rate"):
+            ep = np.asarray(h["epoch"], dtype=float)
+            y = np.asarray(h[key], dtype=float)
+            finite = np.isfinite(ep) & np.isfinite(y)
+            plt.figure(); plt.plot(ep[finite], y[finite]); plt.xlabel("epoch"); plt.ylabel(key); plt.grid(True)
+            plt.savefig(run_dir / f"{key}.png", dpi=140, bbox_inches="tight"); plt.close()
+    except Exception as exc: print("plot warning", exc)
+    result = {"rung": rung, "seed": seed, "lr": float(os.getenv("KNB_LR", "0.007069359" if rung == "R0" else "0.03")), "epochs": EPOCHS, **{f"{s}_failure": final[s]["failure_rate"] for s in ("train", "val", "test")}, "checkpoint": str(best)}
+    csv_path = Path(OUT_DIR) / "results.csv"
+    with open(csv_path, "a", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(result))
+        if csv_path.stat().st_size == 0: writer.writeheader()
+        writer.writerow(result)
+    print(result)
+    return result
+
+queue = parse_runs(RUNS, RUNG, SEED)
+queue_status = []
+for rung, seed in queue:
+    ok, mh = item_budget(MAX_HOURS, SESSION_HOURS, (time.time() - SESSION_T0) / 3600.0, 0.25, MIN_RUN_HOURS)
+    if not ok:
+        print(f"Skipping {rung}:{seed}: less than {MIN_RUN_HOURS} hours remain before session reserve")
+        queue_status.append({"rung": rung, "seed": seed, "status": "skipped", "run_dir": None, "error": "insufficient session budget"})
+        continue
+    if MAX_HOURS <= 0 and not RUNS.strip(): mh = 0
+    try:
+        run_dir = train_one(rung, seed, mh)
+        res = evaluate_one(rung, seed, run_dir)
+        queue_status.append({"rung": rung, "seed": seed, "status": "ok", "run_dir": run_dir, "result": res, "error": ""})
+    except Exception as exc:
+        print(traceback.format_exc())
+        queue_status.append({"rung": rung, "seed": seed, "status": "failed", "run_dir": Path(OUT_DIR) / f"{rung}_seed{seed}", "error": str(exc)})
+
+print("rung seed status completed_epochs val_failure test_failure")
+for item in queue_status:
+    run_dir = item["run_dir"]
+    history_file = run_dir / "phase_a_history.json" if run_dir else None
+    epochs_done = "-"
+    val_failure = test_failure = "-"
+    if history_file and history_file.is_file():
+        try:
+            summary_hist = json.loads(history_file.read_text())
+            epochs_done = summary_hist.get("completed_epochs", "-")
+            final_summary = summary_hist.get("final", {})
+            val_failure = final_summary.get("val", {}).get("failure_rate", "-")
+            test_failure = final_summary.get("test", {}).get("failure_rate", "-")
+        except Exception: pass
+    print(item["rung"], item["seed"], item["status"], epochs_done, val_failure, test_failure)
 '''),
 cell("code", '''# Optional toy ablation is deliberately isolated from the CTLE ladder.
 if RUN_TOY_ABLATION:
@@ -266,6 +308,12 @@ if RUN_TOY_ABLATION:
 cell("code", '''# Downloadable artifact for Kaggle Output / persistence.
 archive = shutil.make_archive(str(Path(OUT_DIR).resolve()), "zip", root_dir=OUT_DIR)
 print("results archive:", archive)
+'''),
+cell("code", '''# Surface queue failures only after the artifact ZIP has been created.
+failed = [item for item in queue_status if item["status"] == "failed"]
+if failed:
+    details = "; ".join(f"{item['rung']}:{item['seed']} ({item['error']})" for item in failed)
+    raise RuntimeError("Queued runs failed: " + details)
 ''')]
 notebook = {"cells": cells, "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"}, "language_info": {"name": "python", "version": "3.10.0"}}, "nbformat": 4, "nbformat_minor": 5}
 OUT.parent.mkdir(parents=True, exist_ok=True)

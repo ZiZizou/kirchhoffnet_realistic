@@ -1,0 +1,224 @@
+{
+  "format": "float32 arrays; SHA-256 of contiguous array bytes",
+  "test_seed": 2027,
+  "datasets": {
+    "friedman1": {
+      "file": "friedman1.npz",
+      "sha256_file": "089bf977526eceb69be1b72c503aa7a562afff6f082da2052670775e1a7dcbd8",
+      "array_sha256": {
+        "X_train": "ac784d926efbad89a1dfa1a0bca34474283e3ac9af3575b2d52212500f6a14ee",
+        "y_train": "c0ae64d29069fe7d79d2362345772f3ac79ca0a452a336dd388e9038d1048d7b",
+        "X_val": "cf4ec510712576fd29002fa517f6e2aed9ba974d516a04c393f92fcb4b890433",
+        "y_val": "f252ebad96c4970cc66d83596dac14a9e20af59f6b373b79c4dc6e6c7040c205",
+        "X_test": "cf81bf67fefc655c573ebb006b5e0821b9db276b01925314b9823ec5a04851f4",
+        "y_test": "43e2f8d79d334f3f8a18bfc528f96b54a98e1ceb0dd546f5cddb18f0f0027bc6",
+        "y_mean": "76de45e7cf7638e2d31a1c3059e163bc0efafae43eb3d53048b14ee726efdd6e",
+        "y_std": "a04e29b6ca326df8e5fe61514a6ad53bf2209e335274d61f16b5583afc101bd8",
+        "input_min": "6e50b0460b2c33273ca1806e08f4ece7884a71604eae4dc0cf727d9fa0b65b53",
+        "input_range": "21de29ab7491e555e3332f4e38f8373d2e1e637426a726db0785d385dbab74e9"
+      },
+      "stats": {
+        "y_mean": 14.406709671020508,
+        "y_std": 4.974891185760498,
+        "input_min": [
+          3.83379592676647e-05,
+          4.031464777654037e-05,
+          1.7365371604682878e-05,
+          4.783765325555578e-05,
+          3.272763206041418e-05,
+          3.291233952040784e-05,
+          2.651308932399843e-05,
+          1.6229059838224202e-05,
+          7.2680209086684044e-06,
+          1.0661021406122018e-05
+        ],
+        "input_range": [
+          0.9999523162841797,
+          0.9999287128448486,
+          0.9999564290046692,
+          0.9999149441719055,
+          0.9999184608459473,
+          0.9999265670776367,
+          0.9999259114265442,
+          0.9999717473983765,
+          0.9999526739120483,
+          0.9999756217002869
+        ]
+      },
+      "shapes": {
+        "X_train": [
+          20000,
+          10
+        ],
+        "y_train": [
+          20000,
+          1
+        ],
+        "X_val": [
+          4000,
+          10
+        ],
+        "y_val": [
+          4000,
+          1
+        ],
+        "X_test": [
+          4000,
+          10
+        ],
+        "y_test": [
+          4000,
+          1
+        ],
+        "y_mean": [
+          1
+        ],
+        "y_std": [
+          1
+        ],
+        "input_min": [
+          10
+        ],
+        "input_range": [
+          10
+        ]
+      }
+    },
+    "friedman2": {
+      "file": "friedman2.npz",
+      "sha256_file": "8c0d95861d6b35653fb201660bd394e7bca856aa8f874b3a90687ab73bf0f81a",
+      "array_sha256": {
+        "X_train": "1b44164d46a0be3c607910a1a913a0a9f4c116eb862a866ed11d1c6225122ff2",
+        "y_train": "1ea0b2bc0ccd5043aa884749d8216d5fdf37cff71e5fb8d674632ed388f8f8ba",
+        "X_val": "0e372f934fb2283a9a3b53d3359f90b13c2da11775229fbc58cbd7a73fb1683e",
+        "y_val": "22141aa5be759b1cdb9147a60c1ba43dd8a56b363f64c3575f4f1c7e97b54b2c",
+        "X_test": "7265a79e2282076013edaf9d919a0d878ab59674f5cc993e669d942258a4bebb",
+        "y_test": "2f2c1e6ca0fd71862faf9a9c0719b804d4d6f5cda75a502ef824cbe45c445df8",
+        "y_mean": "ee32aa764074b09ee79dfad13aa7160e68ee4c66bd32298146abc1b7c60c4e5b",
+        "y_std": "14f6e9ba96414103f73f8bc46fc205eb87758c1793521142fe07a773e999c94e",
+        "input_min": "2ce6a1b97bf55243e93dc3ad03b7b29e003ce9080edd093564520705d39f64bf",
+        "input_range": "636da516148a78a196fdf164a8297d8305ca871eee7c2be4ba461726d73fc610"
+      },
+      "stats": {
+        "y_mean": 479.6824951171875,
+        "y_std": 378.2848815917969,
+        "input_min": [
+          0.0016508335247635841,
+          125.72956085205078,
+          3.3490188798168674e-05,
+          1.0002509355545044
+        ],
+        "input_range": [
+          99.99465942382812,
+          1633.494140625,
+          0.9999363422393799,
+          9.999411582946777
+        ]
+      },
+      "shapes": {
+        "X_train": [
+          20000,
+          4
+        ],
+        "y_train": [
+          20000,
+          1
+        ],
+        "X_val": [
+          4000,
+          4
+        ],
+        "y_val": [
+          4000,
+          1
+        ],
+        "X_test": [
+          4000,
+          4
+        ],
+        "y_test": [
+          4000,
+          1
+        ],
+        "y_mean": [
+          1
+        ],
+        "y_std": [
+          1
+        ],
+        "input_min": [
+          4
+        ],
+        "input_range": [
+          4
+        ]
+      }
+    },
+    "smooth2d": {
+      "file": "smooth2d.npz",
+      "sha256_file": "15a152bd3c18a0180df0cce2fb70d8838b65bcc7d76ec8d642ec2458be6403ad",
+      "array_sha256": {
+        "X_train": "57d6be5d754fb539c15375bb55fcf7a501877be8b7540483cdcddc058cf4fc4b",
+        "y_train": "0763dee7627230118c4eaa73bc8d1e77c1b5e2cd489cc784a5fe926254130ff5",
+        "X_val": "a8088e88acdfebfc092a53429c4817f48a78308406a1d0a4774c08adf1e226a1",
+        "y_val": "e7159edc535987bab470b60138577c59e41c1310c3931a876c221650ff8aaa01",
+        "X_test": "4395c08ad8a38926f4c12c918b1c284a112708df4dd0c4b1b1e485781650226c",
+        "y_test": "27cc31dc7498786d69c38890e3984803916367caf49da198c6bc4e75b5d48473",
+        "y_mean": "94c272e83b2170e258ddfcccf68cbb911cdbf0441628dc10fde24188f122bc36",
+        "y_std": "61c42613827038ca5d1e0d764065d99b01547f96ea18ba3f19dcbb8bbcbeee5f",
+        "input_min": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc",
+        "input_range": "80b8fd6d60fa85fd14a38b5295cb92abd80dfec5ca406c9f969609a79d36809d"
+      },
+      "stats": {
+        "y_mean": 0.40729212760925293,
+        "y_std": 0.28800278902053833,
+        "input_min": [
+          0.0,
+          0.0
+        ],
+        "input_range": [
+          1.0,
+          1.0
+        ]
+      },
+      "shapes": {
+        "X_train": [
+          20000,
+          2
+        ],
+        "y_train": [
+          20000,
+          1
+        ],
+        "X_val": [
+          4000,
+          2
+        ],
+        "y_val": [
+          4000,
+          1
+        ],
+        "X_test": [
+          4000,
+          2
+        ],
+        "y_test": [
+          4000,
+          1
+        ],
+        "y_mean": [
+          1
+        ],
+        "y_std": [
+          1
+        ],
+        "input_min": [
+          2
+        ],
+        "input_range": [
+          2
+        ]
+      }
+    }
+  }
+}

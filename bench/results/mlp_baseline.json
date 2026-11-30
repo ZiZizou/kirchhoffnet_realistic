@@ -1,0 +1,328 @@
+{
+  "settings": {
+    "threads": 1,
+    "scheduler": "cosine annealing",
+    "seeds": [
+      0,
+      1,
+      2
+    ]
+  },
+  "runs": [
+    {
+      "dataset": "friedman1",
+      "epochs": 400,
+      "seed": 0,
+      "params": 6821,
+      "widths": [
+        55,
+        55,
+        55
+      ],
+      "batch_size": 4096,
+      "lr": 0.00443,
+      "weight_decay": 0.0067,
+      "scheduler": "cosine annealing to zero",
+      "optimizer": "AdamW",
+      "loss": "Huber(delta=1) normalized targets",
+      "val_rmse_normalized": 0.03575967997312546,
+      "val_rmse_raw": 0.1779005080461502,
+      "test_rmse_normalized": 0.03653627261519432,
+      "test_rmse_raw": 0.18176399171352386
+    },
+    {
+      "dataset": "friedman1",
+      "epochs": 400,
+      "seed": 1,
+      "params": 6821,
+      "widths": [
+        55,
+        55,
+        55
+      ],
+      "batch_size": 4096,
+      "lr": 0.00443,
+      "weight_decay": 0.0067,
+      "scheduler": "cosine annealing to zero",
+      "optimizer": "AdamW",
+      "loss": "Huber(delta=1) normalized targets",
+      "val_rmse_normalized": 0.0398954302072525,
+      "val_rmse_raw": 0.1984754353761673,
+      "test_rmse_normalized": 0.04055629298090935,
+      "test_rmse_raw": 0.20176313817501068
+    },
+    {
+      "dataset": "friedman1",
+      "epochs": 400,
+      "seed": 2,
+      "params": 6821,
+      "widths": [
+        55,
+        55,
+        55
+      ],
+      "batch_size": 4096,
+      "lr": 0.00443,
+      "weight_decay": 0.0067,
+      "scheduler": "cosine annealing to zero",
+      "optimizer": "AdamW",
+      "loss": "Huber(delta=1) normalized targets",
+      "val_rmse_normalized": 0.036343108862638474,
+      "val_rmse_raw": 0.18080300092697144,
+      "test_rmse_normalized": 0.03694082051515579,
+      "test_rmse_raw": 0.18377657234668732
+    },
+    {
+      "dataset": "friedman1",
+      "epochs": 800,
+      "seed": 0,
+      "params": 6821,
+      "widths": [
+        55,
+        55,
+        55
+      ],
+      "batch_size": 4096,
+      "lr": 0.00443,
+      "weight_decay": 0.0067,
+      "scheduler": "cosine annealing to zero",
+      "optimizer": "AdamW",
+      "loss": "Huber(delta=1) normalized targets",
+      "val_rmse_normalized": 0.026030758395791054,
+      "val_rmse_raw": 0.12950019538402557,
+      "test_rmse_normalized": 0.02646613121032715,
+      "test_rmse_raw": 0.1316661238670349
+    },
+    {
+      "dataset": "friedman1",
+      "epochs": 800,
+      "seed": 1,
+      "params": 6821,
+      "widths": [
+        55,
+        55,
+        55
+      ],
+      "batch_size": 4096,
+      "lr": 0.00443,
+      "weight_decay": 0.0067,
+      "scheduler": "cosine annealing to zero",
+      "optimizer": "AdamW",
+      "loss": "Huber(delta=1) normalized targets",
+      "val_rmse_normalized": 0.027969030663371086,
+      "val_rmse_raw": 0.13914290070533752,
+      "test_rmse_normalized": 0.028440384194254875,
+      "test_rmse_raw": 0.14148780703544617
+    },
+    {
+      "dataset": "friedman1",
+      "epochs": 800,
+      "seed": 2,
+      "params": 6821,
+      "widths": [
+        55,
+        55,
+        55
+      ],
+      "batch_size": 4096,
+      "lr": 0.00443,
+      "weight_decay": 0.0067,
+      "scheduler": "cosine annealing to zero",
+      "optimizer": "AdamW",
+      "loss": "Huber(delta=1) normalized targets",
+      "val_rmse_normalized": 0.027029436081647873,
+      "val_rmse_raw": 0.13446849584579468,
+      "test_rmse_normalized": 0.02732081711292267,
+      "test_rmse_raw": 0.13591808080673218
+    },
+    {
+      "dataset": "friedman2",
+      "epochs": 400,
+      "seed": 0,
+      "params": 6763,
+      "widths": [
+        45,
+        45,
+        45,
+        51
+      ],
+      "batch_size": 4096,
+      "lr": 0.00443,
+      "weight_decay": 0.0067,
+      "scheduler": "cosine annealing to zero",
+      "optimizer": "AdamW",
+      "loss": "Huber(delta=1) normalized targets",
+      "val_rmse_normalized": 0.012268824502825737,
+      "val_rmse_raw": 4.641111373901367,
+      "test_rmse_normalized": 0.012711671181023121,
+      "test_rmse_raw": 4.808632850646973
+    },
+    {
+      "dataset": "friedman2",
+      "epochs": 400,
+      "seed": 1,
+      "params": 6763,
+      "widths": [
+        45,
+        45,
+        45,
+        51
+      ],
+      "batch_size": 4096,
+      "lr": 0.00443,
+      "weight_decay": 0.0067,
+      "scheduler": "cosine annealing to zero",
+      "optimizer": "AdamW",
+      "loss": "Huber(delta=1) normalized targets",
+      "val_rmse_normalized": 0.01235881820321083,
+      "val_rmse_raw": 4.675154685974121,
+      "test_rmse_normalized": 0.013158009387552738,
+      "test_rmse_raw": 4.977476119995117
+    },
+    {
+      "dataset": "friedman2",
+      "epochs": 400,
+      "seed": 2,
+      "params": 6763,
+      "widths": [
+        45,
+        45,
+        45,
+        51
+      ],
+      "batch_size": 4096,
+      "lr": 0.00443,
+      "weight_decay": 0.0067,
+      "scheduler": "cosine annealing to zero",
+      "optimizer": "AdamW",
+      "loss": "Huber(delta=1) normalized targets",
+      "val_rmse_normalized": 0.014153489843010902,
+      "val_rmse_raw": 5.35405158996582,
+      "test_rmse_normalized": 0.014647400937974453,
+      "test_rmse_raw": 5.540889739990234
+    },
+    {
+      "dataset": "friedman2_small",
+      "epochs": 400,
+      "seed": 0,
+      "params": 1069,
+      "widths": [
+        9,
+        93
+      ],
+      "batch_size": 4096,
+      "lr": 0.00443,
+      "weight_decay": 0.0067,
+      "scheduler": "cosine annealing to zero",
+      "optimizer": "AdamW",
+      "loss": "Huber(delta=1) normalized targets",
+      "val_rmse_normalized": 0.023895036429166794,
+      "val_rmse_raw": 9.039132118225098,
+      "test_rmse_normalized": 0.024890827015042305,
+      "test_rmse_raw": 9.415823936462402
+    },
+    {
+      "dataset": "friedman2_small",
+      "epochs": 400,
+      "seed": 1,
+      "params": 1069,
+      "widths": [
+        9,
+        93
+      ],
+      "batch_size": 4096,
+      "lr": 0.00443,
+      "weight_decay": 0.0067,
+      "scheduler": "cosine annealing to zero",
+      "optimizer": "AdamW",
+      "loss": "Huber(delta=1) normalized targets",
+      "val_rmse_normalized": 0.01910160295665264,
+      "val_rmse_raw": 7.225847244262695,
+      "test_rmse_normalized": 0.02047613263130188,
+      "test_rmse_raw": 7.745811462402344
+    },
+    {
+      "dataset": "friedman2_small",
+      "epochs": 400,
+      "seed": 2,
+      "params": 1069,
+      "widths": [
+        9,
+        93
+      ],
+      "batch_size": 4096,
+      "lr": 0.00443,
+      "weight_decay": 0.0067,
+      "scheduler": "cosine annealing to zero",
+      "optimizer": "AdamW",
+      "loss": "Huber(delta=1) normalized targets",
+      "val_rmse_normalized": 0.02466518059372902,
+      "val_rmse_raw": 9.330465316772461,
+      "test_rmse_normalized": 0.025690315291285515,
+      "test_rmse_raw": 9.718257904052734
+    },
+    {
+      "dataset": "smooth2d",
+      "epochs": 400,
+      "seed": 0,
+      "params": 9937,
+      "widths": [
+        68,
+        68,
+        72
+      ],
+      "batch_size": 4096,
+      "lr": 0.00443,
+      "weight_decay": 0.0067,
+      "scheduler": "cosine annealing to zero",
+      "optimizer": "AdamW",
+      "loss": "Huber(delta=1) normalized targets",
+      "val_rmse_normalized": 0.02443143166601658,
+      "val_rmse_raw": 0.007036320865154266,
+      "test_rmse_normalized": 0.025652609765529633,
+      "test_rmse_raw": 0.007388023193925619
+    },
+    {
+      "dataset": "smooth2d",
+      "epochs": 400,
+      "seed": 1,
+      "params": 9937,
+      "widths": [
+        68,
+        68,
+        72
+      ],
+      "batch_size": 4096,
+      "lr": 0.00443,
+      "weight_decay": 0.0067,
+      "scheduler": "cosine annealing to zero",
+      "optimizer": "AdamW",
+      "loss": "Huber(delta=1) normalized targets",
+      "val_rmse_normalized": 0.023825528100132942,
+      "val_rmse_raw": 0.006861818954348564,
+      "test_rmse_normalized": 0.024643950164318085,
+      "test_rmse_raw": 0.007097526919096708
+    },
+    {
+      "dataset": "smooth2d",
+      "epochs": 400,
+      "seed": 2,
+      "params": 9937,
+      "widths": [
+        68,
+        68,
+        72
+      ],
+      "batch_size": 4096,
+      "lr": 0.00443,
+      "weight_decay": 0.0067,
+      "scheduler": "cosine annealing to zero",
+      "optimizer": "AdamW",
+      "loss": "Huber(delta=1) normalized targets",
+      "val_rmse_normalized": 0.017124732956290245,
+      "val_rmse_raw": 0.0049319700337946415,
+      "test_rmse_normalized": 0.017789136618375778,
+      "test_rmse_raw": 0.005123320966959
+    }
+  ]
+}

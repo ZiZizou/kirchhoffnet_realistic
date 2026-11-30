@@ -82,7 +82,7 @@ Source: `runs/solvers/m{0.02,0.05,0.2}_val.json`, `runs/robust/logs/conv_*.log`,
 | .2 / .2000 | 1.19370 / .003156 | 48.164 / .12732 | 7 | 0 | 1,055 |
 | .5 / .5000 | 1.76190 / .004658 | 1.99750 / .005280 | 6 | 0 | 1,055 |
 
-All are single-seed sweeps; the m=.2 test outlier is reported as logged, not suppressed. Source: `runs/f2_final/pareto_m*.log`.
+All are single-seed sweeps. **Lead audit: the Test column of this table is invalid.** The seven Pareto jobs were launched without `--checkpoint` and ran concurrently, so all of them saved to and reloaded the shared default `cmos_mondeq_best.pt`. Each end-of-run test evaluation therefore loaded another run's weights, rebuilt with this run's margin. That explains the m=.2 "48.16" outlier. The validation column is computed in-loop and is valid. Rerun with per-job checkpoints before quoting test numbers. Source: `runs/f2_final/pareto_m*.log`.
 
 ## 6. Mismatch, ablations, quantization, compliance
 

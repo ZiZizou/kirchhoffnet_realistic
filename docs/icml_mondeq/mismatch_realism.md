@@ -116,3 +116,30 @@ None of these reaches conventional strong inversion: even the best LVT point has
 A nominal DC output-voltage sweep (0–0.4 V, 10 mV steps) measured the current reaching 95% of the 0.4-V plateau at Vout=0.11 V for both the LVT 0.2/1 µm test and the RVT 40/0.3 µm NF16 reference. This is a 95%-of-plateau empirical compliance criterion, not a universal VDS,sat. The RVT 40/0.3 NF16 weak tail remains the recommended choice from this set: 12 µm²/device, σ_gm≈σ(I)/µ≈10.5%, and ≈0.11 V output compliance. The best RVT narrow/long trial is 1 µm²/device but has 11.93% spread; it does not beat the reference. Thus these runs do not demonstrate a strong-inversion tail mismatch reduction, and the enabled large-area adjustment continues to limit the area-based improvement. Schematic NF remains only a proxy for physical interdigitation/common-centroid layout.
 
 Reproducibility: `spice_mc/si_sweep.scs`, `spice_mc/si_flavor.scs`, `spice_mc/si_headroom.scs`; extraction: `spice_mc/si_extract.py`, `spice_mc/si_op_extract.py`, `spice_mc/si_headroom_extract.py`. Raw simulator output/logs are not committed.
+
+
+## Design decision and consequence for training (lead, 2026-11-30)
+
+**Decision (user):** keep the OTA tail mirrors in weak inversion, and use layout practice to minimize mismatch. The resulting tail is RVT 40u/300n with NF8–16, interdigitated, common-centroid, symmetric dummies/fill/well context. Under the sign-off statistics it gives σ(I)/µ ≈ 10.5–11.6% (seed-dependent; see the layout and strong-inversion sections above). Because a weak-inversion pair's gm ∝ tail current, this is the per-OTA σ_gm.
+- A strong-inversion tail is not reachable at 28 nA without extreme aspect ratios, and the near-threshold candidates were worse.
+- Going below about 11% therefore requires per-OTA bias calibration after fabrication or more tail current.
+- The headline σ_gm for the paper is **≈11.6%**.
+
+**Mismatch-aware Friedman2 retraining matched to σ** (1,055 params, 300 epochs, test split, 20 frozen dies; mean raw RMSE / fraction of dies keeping the structural certificate). Sources: `runs/mm_sigma/*.log`, `runs/mm_sigma/mc/*.json`, summary script `runs/mm_sigma/summ_mc.py`.
+
+| Trained σ, margin | Nominal | eval 3.5% | 7% | 11.6% | 14% |
+|---|---:|---:|---:|---:|---:|
+| 3.5%, 0.05 | 2.46 | 5.54 / 100% | 10.2 / 25% | 16.5 / 0% | 20.0 / 0% |
+| 3.5%, 0.1 | 2.32 | 5.10 / 100% | 9.42 / 95% | 15.5 / 25% | 18.9 / 5% |
+| 7%, 0.05 | 3.45 | 5.35 / 100% | 8.87 / 10% | 14.1 / 0% | 17.0 / 0% |
+| 7%, 0.1 | 3.79 | 5.21 / 100% | 8.25 / 95% | 13.0 / 5% | 15.8 / 0% |
+| 11.6%, 0.1 | 5.79 | 6.75 / 100% | 8.86 / 90% | 12.5 / 10% | 14.6 / 5% |
+| 11.6%, 0.15 | 4.82 | 5.75 / 100% | 7.78 / 100% | 11.2 / 55% | 13.2 / 25% |
+| 14%, 0.05 | 8.07 | 9.03 / 100% | 10.9 / 35% | 14.1 / 0% | 16.0 / 0% |
+| 14%, 0.1 | 7.08 | 7.93 / 100% | 9.69 / 85% | 12.8 / 5% | 14.7 / 5% |
+
+**Observations.**
+- Training at the deployment σ gives the best accuracy at that σ.
+- A larger margin improves both accuracy and certificate survival under mismatch: m=0.15 beats m=0.1 at 11.6%.
+- At the sign-off σ ≈ 11.6%, m=0.15 keeps the certificate on only 55% of dies. Margins 0.25/0.35 are being evaluated (`runs/mm_sigma/mc/s0.116_m0.25.json`, `_m0.35.json`).
+- The expected requirement is m ≳ ‖sym ΔW‖₂, which grows with σ and with the weight norm. A per-die leak trim (raising Γ until λ_min ≥ m) is the circuit-level fallback.

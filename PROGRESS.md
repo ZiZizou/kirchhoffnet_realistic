@@ -403,14 +403,28 @@ The pair gm spread is near zero in this setup because the pair is driven by an i
 | Mismatch robustness | Not acceptable yet | `docs/icml_mondeq/results_mismatch.md` |
 | Quantization certificate | Fails under current rounding method | `docs/icml_mondeq/spike_results.md`, §6 |
 | Spectre MC | Starter-cell mirror/pair results recorded; not full OTA | `docs/icml_mondeq/mismatch_realism.md`; `spice_mc/README.md` |
-| Private Kaggle HR-KNet comparison | Kernel running; results pending | `kaggle/hrknet_f2_mismatch/README.md` |
+| Private Kaggle HR-KNet comparison | Done. Our rerun: 5.84 val / 6.30 test raw (nominal training), 11.5 / 12.1 (mismatch-aware); 1,049 params. Under 10% gm mismatch: 36.4 / 21.4 test. | `docs/icml_mondeq/spike_results.md` §9; `kaggle/hrknet_f2_mismatch/output/eval_*.json` |
 | Layout-oriented training sweep | In progress; outcomes pending | `runs/launch_mm_aware_sigma.sh`; `runs/mm_sigma/` |
 
 ### Design decision: weak inversion plus layout practice
 
-The current project decision is to retain weak-inversion tail-current mirrors and reduce variation through layout: multi-finger/interdigitated implementation, common-centroid placement, longer channel length, and dummy devices. This choice follows the Spectre observation that default statistics yield high current mismatch at the planned geometry, while a specific four-finger geometry with area adjustment disabled reached a few-percent result. It remains a design hypothesis to be validated against the actual intended layout and foundry-supported setup (`docs/icml_mondeq/mismatch_realism.md`, §§3–4).
+**Decision:** keep the OTA tail-current mirrors in weak inversion, and reduce mismatch through layout practice: multi-finger/interdigitated devices, common-centroid placement and symmetric dummies/fill.
 
-The ongoing comparison sweeps σ = 3.5%, 7%, 14% and margins 0.05, 0.1. The launcher gives each of the six configurations 300 epochs, Friedman2, target parameter count 1,069, learning rate 0.01, `u` readout, skip connection, and fresh mismatch during training. Final test evaluation and fixed-die robustness assessment are required before reporting any outcomes (`runs/launch_mm_aware_sigma.sh`).
+**What the layout study found** (Spectre, 200 mismatch runs per case, sign-off model switches). Full tables are in `docs/icml_mondeq/mismatch_realism.md`.
+- Splitting the 40 µm × 300 nm mirror into 8–16 interdigitated fingers lowers current mismatch from about 18% to about **10.5–11.6%**. This is the best achievable with the sign-off statistics.
+- Longer channels make it *worse*. The PDK's large-area mismatch adjustment is meant to stay on for sign-off, so the textbook "bigger is better" rule does not apply. The earlier 3.5% figure needs that adjustment turned off and is only a best-case bound.
+- A strong-inversion tail cannot be reached at 28 nA without extreme aspect ratios, and the near-threshold devices tried were worse (12–35%).
+- Why this sets OTA gm mismatch: a weak-inversion input pair's gm is proportional to its tail current, so tail mismatch ≈ OTA gm mismatch. **The headline per-OTA σ_gm is therefore ≈11.6%.** Going lower would need per-OTA bias calibration after fabrication, or more tail current.
+
+**Retraining with mismatch at the matching level** (Friedman2, test split, 20 dies). Training at the deployment σ and using a larger margin both help:
+- At σ = 11.6%, margin 0.15 gives 11.2 raw RMSE and keeps the certificate on 55% of dies.
+- At 7% the same model gives 7.8 and keeps it on 100%.
+- Margins 0.25/0.35 are under evaluation, to find the margin that keeps the certificate on every die (`runs/mm_sigma/`).
+
+**Comparison with HR-KNet under the same kind of mismatch** (test split, mean raw RMSE; HR-KNet retrained by us on Kaggle):
+- Mismatch-aware HR-KNet reaches 21.4 at 10% gm mismatch. Its nominal error is 12.1, or 6.3 when trained nominally.
+- The mismatch-aware monDEQ reaches ≈11–12 at 10–11.6%. That is about half the error, and its nominal error is about 10× lower (0.59).
+- Full table: `docs/icml_mondeq/spike_results.md` §9.
 
 ### Next steps
 

@@ -1,0 +1,32 @@
+// Mirror mismatch vs bias current (weak -> strong inversion), fixed geometry (lead).
+// Same 1:1 RVT NMOS mirror geometry (W=2u, L=1u, nf=2) at 28n / 280n / 2.8u / 14u.
+simulator lang=spectre
+include "/CMC/kits/gf22fdx/22FDX-EXT/V1.0_4.1/Models/Spectre/models/design_wrapper.lib.scs" section=tt_localmc_post
+simulatorOptions options temp=27
+Vdd (vdd 0) vsource dc=0.8
+IrA (vdd dA) isource dc=28n
+MdA (dA dA 0 0) nfet w=2u l=1u nf=2
+MoA (oA dA 0 0) nfet w=2u l=1u nf=2
+VoA (oA 0) vsource dc=0.4
+IrB (vdd dB) isource dc=280n
+MdB (dB dB 0 0) nfet w=2u l=1u nf=2
+MoB (oB dB 0 0) nfet w=2u l=1u nf=2
+VoB (oB 0) vsource dc=0.4
+IrC (vdd dC) isource dc=2.8u
+MdC (dC dC 0 0) nfet w=2u l=1u nf=2
+MoC (oC dC 0 0) nfet w=2u l=1u nf=2
+VoC (oC 0) vsource dc=0.4
+IrD (vdd dD) isource dc=14u
+MdD (dD dD 0 0) nfet w=2u l=1u nf=2
+MoD (oD dD 0 0) nfet w=2u l=1u nf=2
+VoD (oD 0) vsource dc=0.4
+// RVT 40u/300n NF16 weak-inversion reference at 28n
+IrE (vdd dE) isource dc=28n
+MdE (dE dE 0 0) nfet w=40u l=300n nf=16
+MoE (oE dE 0 0) nfet w=40u l=300n nf=16
+VoE (oE 0) vsource dc=0.4
+save VoA:p VoB:p VoC:p VoD:p VoE:p MdA:oppoint MdB:oppoint MdC:oppoint MdD:oppoint MdE:oppoint
+op0 dc
+mc1 montecarlo numruns=200 variations=mismatch seed=5150 savefamilyplots=yes {
+  op1 dc
+}

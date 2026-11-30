@@ -1,0 +1,10 @@
+{
+  "checkpoint": "runs/f2_rerun/u_lr01_seed0.pt",
+  "sigma": 0.116,
+  "ncal": 256,
+  "nominal_test_raw": 0.6120747923851013,
+  "before_mean": 72.6033706665039,
+  "before_worst": 168.4720916748047,
+  "after_mean": 9.963567733764648,
+  "after_worst": 19.80898666381836
+}

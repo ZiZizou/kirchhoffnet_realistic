@@ -1,0 +1,10 @@
+{
+  "checkpoint": "runs/mm_sigma/s0.116_m0.25.pt",
+  "sigma": 0.116,
+  "ncal": 256,
+  "nominal_test_raw": 6.276067733764648,
+  "before_mean": 51.57854080200195,
+  "before_worst": 91.45381927490234,
+  "after_mean": 7.911073207855225,
+  "after_worst": 10.759224891662598
+}

@@ -69,3 +69,16 @@ def test_quantization_realized_margin_and_die_determinism():
 
 def test_zero_sigma_die_and_compliance_off_parity():
  torch.manual_seed(2); m=CMOSMonDEQ(2,4).double(); x=torch.randn(2,2,dtype=torch.float64); u=torch.randn(2,4,dtype=torch.float64); f=m.field(u,x).detach(); m.set_die(2,0,0); assert torch.equal(f,m.field(u,x).detach()); m.clear_die(); assert torch.equal(f,m.field(u,x).detach())
+
+def test_structural_certificate_knob_combinations():
+ for rank in (None, 2):
+  for readout in ('u','z','uz'):
+   for skip in (False, True):
+    m=CMOSMonDEQ(4,8,margin=.05,low_rank=rank,readout=readout,skip=skip)
+    assert certificate(m)['lambda_min_certificate'] >= .05-1e-5
+
+def test_target_parameter_budget_default_architecture():
+ for d,target in ((4,1069),(10,7267),(2,8088)):
+  candidates=[(abs(parameter_count(CMOSMonDEQ(d,n))-target),parameter_count(CMOSMonDEQ(d,n))) for n in range(1,256)]
+  count=min(candidates)[1]
+  assert abs(count-target)<=.02*target, (d,target,count)

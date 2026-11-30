@@ -6,12 +6,17 @@ from .solver import anderson
 
 class CMOSMonDEQ(nn.Module):
     """Hopfield/crossbar DEQ: F=-Gamma*u+W sigma(u)+Ux+b."""
-    def __init__(self,input_dim,hidden_dim=32,output_dim=1,margin=.1,gamma0=.5,s_max=1.,alpha=.01,low_rank=None,quantize_w=False,quantize_vref=False,mismatch_sigma=0.,output_compliance=False,xbar_bits=5,leak_mismatch_sigma=0.):
-        super().__init__(); self.n=hidden_dim; self.margin=float(margin); self.s_max=float(s_max); self.alpha=float(alpha)
+    def __init__(self,input_dim,hidden_dim=32,output_dim=1,margin=.1,gamma0=.5,s_max=1.,alpha=.01,low_rank=None,quantize_w=False,quantize_vref=False,mismatch_sigma=0.,output_compliance=False,xbar_bits=5,leak_mismatch_sigma=0.,readout='u',skip=False,input_scale=1.):
+        super().__init__(); self.n=hidden_dim; self.margin=float(margin); self.s_max=float(s_max); self.alpha=float(alpha); self.rank=low_rank
+        self.readout_mode=readout; self.use_skip=bool(skip); self.input_scale=float(input_scale)
         self.quantize_w=quantize_w; self.quantize_vref=quantize_vref; self.xbar_bits=int(xbar_bits); self.mismatch_sigma=float(mismatch_sigma); self.leak_mismatch_sigma=float(leak_mismatch_sigma); self.output_compliance=output_compliance
         self.gamma_raw=nn.Parameter(torch.full((hidden_dim,),math.log(math.expm1(gamma0))))
-        self.a=nn.Parameter(torch.randn(hidden_dim,hidden_dim)*.03); self.s=nn.Parameter(torch.randn(hidden_dim,hidden_dim)*.03)
-        self.u=nn.Linear(input_dim,hidden_dim); self.bias=nn.Parameter(torch.zeros(hidden_dim)); self.readout=nn.Linear(hidden_dim,output_dim)
+        r=hidden_dim if low_rank is None else min(int(low_rank),hidden_dim)
+        # A implements a bank of r differential transconductance projections; its Gram stamp A^T A is passive.
+        # P,Q implement r paired reciprocal crossbar paths whose difference P Q^T-Q P^T is skew-symmetric.
+        self.a=nn.Parameter(torch.randn(r,hidden_dim)*.03); self.s=nn.Parameter(torch.randn(r,hidden_dim)*.03); self.q=nn.Parameter(torch.randn(r,hidden_dim)*.03) if low_rank is not None else None
+        self.u=nn.Linear(input_dim,hidden_dim); self.bias=nn.Parameter(torch.zeros(hidden_dim)); rd=hidden_dim*(2 if readout=='uz' else 1); self.readout=nn.Linear(rd,output_dim)
+        self.skip_layer=nn.Linear(input_dim,output_dim,bias=False) if skip else None
         self.register_buffer('_die',torch.empty(0)); self.register_buffer('_leak_die',torch.empty(0)); self._die_seed=None
     @property
     def gamma(self):
@@ -22,7 +27,7 @@ class CMOSMonDEQ(nn.Module):
         sigma=self.mismatch_sigma if sigma is None else float(sigma); leak_sigma=self.leak_mismatch_sigma if leak_sigma is None else float(leak_sigma)
         gen=torch.Generator(device=self.a.device); gen.manual_seed(int(seed)); self._die=torch.exp(sigma*torch.randn(self.n,self.n,generator=gen,device=self.a.device,dtype=self.a.dtype)); self._leak_die=torch.exp(leak_sigma*torch.randn(self.n,generator=gen,device=self.a.device,dtype=self.a.dtype)); self._die_seed=int(seed)
     def matrix(self,training_draw=False):
-        g=F.softplus(self.gamma_raw)+1e-5; raw=torch.diag(g-self.margin)-self.a.T@self.a+self.s-self.s.T; W=raw/self.s_max
+        g=F.softplus(self.gamma_raw)+1e-5; skew=self.s.T@self.q-self.q.T@self.s if self.q is not None else self.s-self.s.T; raw=torch.diag(g-self.margin)-self.a.T@self.a+skew; W=raw/self.s_max
         if self.quantize_w:
             # Uniform symmetric 2^bits-level grid; scale is full-scale realized weight.
             levels=2**self.xbar_bits+1; scale=W.detach().abs().amax().clamp_min(1e-12); step=scale/((levels-1)//2)
@@ -45,7 +50,7 @@ class CMOSMonDEQ(nn.Module):
             top,bot=self.compliance_factors(u)
             currents=z[:,None,:]*W[None,:,:]
             injected=(currents.clamp_min(0.)*top[:,:,None]-(-currents).clamp_min(0.)*bot[:,:,None]).sum(-1)
-        return -self.gamma*u+injected+self.u(x)+self.bias
+        return -self.gamma*u+injected+self.u(x*self.input_scale)+self.bias
     def equilibrium(self,x,tol=1e-6,max_iter=200,initial=None):
         init=x.new_zeros(*x.shape[:-1],self.n) if initial is None else initial
         # Damped batched Newton on the exact analytic Jacobian; Anderson remains available
@@ -73,6 +78,11 @@ class CMOSMonDEQ(nn.Module):
         f=self.field(v,x).reshape(B,self.n); residual=f.norm(dim=1)/v.reshape(B,self.n).norm(dim=1).clamp_min(1.); cap=residual>tol
         its=torch.full((B,),k+1,device=v.device,dtype=torch.long); info={'n_iter':its,'final_residual':residual,'converged':~cap,'cap_hit':cap,'restarts':torch.zeros_like(its),'mean_iter':float(its.float().mean()),'max_iter':int(its.max()),'cap_hits':int(cap.sum()),'max_residual':float(residual.max())}
         return v,info
+    def predict_from_state(self,z,x):
+        # u/z are node voltages / monotone OTA outputs; skip is a separate feed-forward output transconductor outside feedback.
+        feat=z if self.readout_mode=='u' else (self.sigma(z) if self.readout_mode=='z' else torch.cat((z,self.sigma(z)),dim=-1))
+        y=self.readout(feat)
+        return y+self.skip_layer(x) if self.skip_layer is not None else y
     def forward(self,x,return_info=False,grad='ift-gmres',tol=1e-6,max_iter=200):
         from .implicit import implicit_equilibrium
         with torch.no_grad(): z,info=self.equilibrium(x,tol,max_iter)
@@ -84,7 +94,7 @@ class CMOSMonDEQ(nn.Module):
             for _ in range(1000):
                 r=self.field(z,x); z=z+beta*r
                 if float(r.detach().norm(dim=-1).max())<tol: break
-        y=self.readout(z); return (y,info) if return_info else y
+        y=self.predict_from_state(z,x); return (y,info) if return_info else y
 
 class PassiveEdgeDEQ(nn.Module):
     def __init__(self,input_dim,hidden_dim=32,output_dim=1,edges=64,margin=.1):

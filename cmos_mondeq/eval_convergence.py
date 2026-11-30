@@ -15,7 +15,10 @@ def _load(checkpoint, split):
         quantize_w=a.get('quantize', False), mismatch_sigma=a.get('mismatch_sigma', 0.),
         output_compliance=a.get('compliance', False), readout=a.get('readout', 'u'),
         skip=a.get('skip', False), input_scale=a.get('input_scale', 1.))
-    model.load_state_dict(ck['model']); model.eval()
+    # Drop any die buffers saved mid mismatch-aware training (evaluate on a clean device).
+    state = {k: v for k, v in ck['model'].items() if k not in ('_die', '_leak_die')}
+    state['_die'] = torch.empty(0); state['_leak_die'] = torch.empty(0)
+    model.load_state_dict(state); model.clear_die(); model.eval()
     return ck, model, x, y, data['stats']
 
 

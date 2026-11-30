@@ -1,0 +1,11 @@
+{
+  "id": "annaik/hrknet-f2-device-mismatch",
+  "title": "HR-KNet Friedman2 Device Mismatch",
+  "code_file": "hrknet_f2_mismatch.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": true,
+  "keywords": ["friedman2", "kirchhoffnet", "device-mismatch"]
+}

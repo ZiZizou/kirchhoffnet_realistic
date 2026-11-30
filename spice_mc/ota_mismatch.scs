@@ -1,0 +1,23 @@
+// GF22FDX RVT differential pair Monte Carlo starter; see README.md.
+simulator lang=spectre
+parameters VDD=0.8 W=10u L=300n ISET=28n
+include "/CMC/kits/gf22fdx/22FDX-EXT/V1.0_4.1/Models/Spectre/models/design_wrapper.lib.scs" section=tt_fet_post
+simulatorOptions options temp=27
+Vdd (vdd 0) vsource dc=VDD
+Itail (tail 0) isource dc=ISET
+Vgp (gp 0) vsource dc=0.4
+Vgn (gn 0) vsource dc=0.4
+Vdp (dp 0) vsource dc=0.4
+Vdn (dn 0) vsource dc=0.4
+// Set NF explicitly for requested aggregate gate area. Area factor is applied to W.
+MnP (dp gp tail 0) nfet w=W l=L
+MnN (dn gn tail 0) nfet w=W l=L
+save MnP:oppoint MnN:oppoint
+op0 dc
+// Use 200 mismatch-only iterations; do not enable process/global variation.
+mc1 montecarlo numruns=200 variations=mismatch seed=71823 {
+  op1 dc
+  // Differential transfer around zero estimates input-referred offset.
+  dcD dc param=VDIFF start=-20m stop=20m step=0.2m
+}
+.end

@@ -54,7 +54,11 @@ class CMOSMonDEQ(nn.Module):
         for k in range(max_iter):
             f=self.field(v,x).reshape(B,self.n); rel=f.norm(dim=1)/v.reshape(B,self.n).norm(dim=1).clamp_min(1.)
             if bool((rel<=tol).all()): break
-            d=self.sigma_prime(v).reshape(B,self.n); J=W[None,:,:]*d[:,None,:]-torch.diag_embed(g.expand(B,-1))
+            if self.output_compliance:
+                # Compliance is state-dependent and breaks the ideal analytic J.
+                J=torch.func.vmap(torch.func.jacrev(lambda q,xx: self.field(q[None,:],xx[None,:])[0],argnums=0))(v.reshape(B,self.n),xx)
+            else:
+                d=self.sigma_prime(v).reshape(B,self.n); J=W[None,:,:]*d[:,None,:]-torch.diag_embed(g.expand(B,-1))
             try: step=torch.linalg.solve(J,-f.unsqueeze(-1)).squeeze(-1).reshape_as(v)
             except RuntimeError: step=f
             old=f.norm(dim=1); scale=torch.ones(B,device=v.device,dtype=v.dtype)

@@ -419,7 +419,7 @@ The pair gm spread is near zero in this setup because the pair is driven by an i
 **Retraining with mismatch at the matching level** (Friedman2, test split, 20 dies). Training at the deployment σ and using a larger margin both help:
 - At σ = 11.6%, margin 0.15 gives 11.2 raw RMSE and keeps the certificate on 55% of dies.
 - At 7% the same model gives 7.8 and keeps it on 100%.
-- Margins 0.25/0.35 are under evaluation, to find the margin that keeps the certificate on every die (`runs/mm_sigma/`).
+- **Margin 0.25 is the sweet spot.** At 11.6% it keeps the certificate on all 20 dies, with 10.8 mean / 16.1 worst raw RMSE (nominal 6.28). Margin 0.35 does worse (12.6, 18 of 20 dies). Recommended operating point: weak-inversion multi-finger tail, mismatch-aware training at 11.6%, margin 0.25 (`runs/mm_sigma/mc/s0.116_m0.25.json`).
 
 **Comparison with HR-KNet under the same kind of mismatch** (test split, mean raw RMSE; HR-KNet retrained by us on Kaggle):
 - Mismatch-aware HR-KNet reaches 21.4 at 10% gm mismatch. Its nominal error is 12.1, or 6.3 when trained nominally.

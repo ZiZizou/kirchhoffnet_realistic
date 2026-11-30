@@ -135,11 +135,16 @@ Reproducibility: `spice_mc/si_sweep.scs`, `spice_mc/si_flavor.scs`, `spice_mc/si
 | 7%, 0.1 | 3.79 | 5.21 / 100% | 8.25 / 95% | 13.0 / 5% | 15.8 / 0% |
 | 11.6%, 0.1 | 5.79 | 6.75 / 100% | 8.86 / 90% | 12.5 / 10% | 14.6 / 5% |
 | 11.6%, 0.15 | 4.82 | 5.75 / 100% | 7.78 / 100% | 11.2 / 55% | 13.2 / 25% |
+| **11.6%, 0.25** | 6.28 | 6.74 / 100% | 8.14 / 100% | **10.8 / 100%** | 12.5 / 90% |
+| 11.6%, 0.35 | 6.70 | 7.59 / 100% | 9.40 / 100% | 12.6 / 90% | 14.4 / 75% |
 | 14%, 0.05 | 8.07 | 9.03 / 100% | 10.9 / 35% | 14.1 / 0% | 16.0 / 0% |
 | 14%, 0.1 | 7.08 | 7.93 / 100% | 9.69 / 85% | 12.8 / 5% | 14.7 / 5% |
 
 **Observations.**
 - Training at the deployment σ gives the best accuracy at that σ.
 - A larger margin improves both accuracy and certificate survival under mismatch: m=0.15 beats m=0.1 at 11.6%.
-- At the sign-off σ ≈ 11.6%, m=0.15 keeps the certificate on only 55% of dies. Margins 0.25/0.35 are being evaluated (`runs/mm_sigma/mc/s0.116_m0.25.json`, `_m0.35.json`).
+- At the sign-off σ ≈ 11.6%, m=0.15 keeps the certificate on only 55% of dies.
+- **m=0.25 keeps it on 20/20 dies** (mean realized margin 0.10) and also has the best accuracy at that σ: 10.8 mean / 16.1 worst raw RMSE, nominal 6.28.
+- m=0.35 is worse on both counts (12.6 RMSE, 90% of dies): beyond the sweet spot the trained crossbar grows larger and the margin buys less.
+- **Recommended operating point for the paper: weak-inversion NF8–16 tail (σ_gm ≈ 11.6%), mismatch-aware training at 11.6%, margin 0.25.**
 - The expected requirement is m ≳ ‖sym ΔW‖₂, which grows with σ and with the weight norm. A per-die leak trim (raising Γ until λ_min ≥ m) is the circuit-level fallback.

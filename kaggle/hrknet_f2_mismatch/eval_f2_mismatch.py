@@ -33,7 +33,10 @@ ap=argparse.ArgumentParser(); ts._add_argparse_args(ap)
 a=ap.parse_args(argv)
 a.problem='friedman2'
 a.output=Path('/tmp/hrknet_eval'); a.device=cli.device
-# MismatchState has no trainable tensors, so enable it for nominal-only training checkpoints too.\na.hw_mismatch_sigma={'isat':.05,'g':.10,'a':.01,'b':.01,'theta':.1}\nhw_cfg=setup_hw_config(a, output_dir=str(a.output)); hw=hw_or_none(hw_cfg)
+# MismatchState has no trainable tensors, so enable it for nominal-only training checkpoints too.
+a.hw_mismatch_sigma={'isat':.05,'g':.10,'a':.01,'b':.01,'theta':.1}
+a.hw_mismatch_eval=False
+hw_cfg=setup_hw_config(a, output_dir=str(a.output)); hw=hw_or_none(hw_cfg)
 # Match train_script's preset and network construction for this checked-in recipe.
 lib_name=a.cell_library or ts.PRESETS[a.problem].get('cell_library','tanh_free')
 lib=make_cell_library(lib_name,gm_min=a.gm_min,gm_max=a.gm_max,isat_min=a.isat_min,isat_max=a.isat_max)
@@ -85,7 +88,7 @@ def rmse():
     sq=0.; n=0
     with torch.no_grad():
       for x,y in loader:
-        pred=net(x.to(cli.device)).reshape(-1); yy=y.to(cli.device).reshape(-1)
+        pred,_=net(x.to(cli.device),store_trajectory=False); pred=pred.reshape(-1); yy=y.to(cli.device).reshape(-1)
         raw_pred=pred*stats['y_std']+stats['y_mean']; raw_y=yy*stats['y_std']+stats['y_mean']
         sq+=float(((raw_pred-raw_y)**2).sum()); n+=len(y)
     return math.sqrt(sq/n)

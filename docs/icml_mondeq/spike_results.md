@@ -30,7 +30,7 @@ MonDEQ entries are mean±sample SD across completed seeds; raw and normalized me
 | F1 HR-KNet Table I | 7,267 | 0.1406* | — | — | — |
 | F1 Table I MLP | 6,821 | 0.1743* | — | — | — |
 | F1 tuned MLP, SiLU, 400 ep (n=3) | 6,821 | 0.12329±0.00591 | — | 0.12355±0.00491 | — |
-| F2 monDEQ, u, LR .01 (n=3) | 1,055 | 0.51990±0.01423 | 0.001374±0.000038 | 0.62663±0.05066 | 0.001656±0.000134 |
+| F2 monDEQ, u, LR .01 (n=3) | 1,055 | 0.51990±0.01423 | 0.001374±0.000038 | invalid† | invalid† |
 | F2 monDEQ, uz, LR .01 (only 1 final evaluation) | 1,076 | 0.41880 | 0.001107 | 0.46976 | 0.001242 |
 | F2 monDEQ, u, LR .02 (n=3; caps occurred) | 1,055 | 1.31080±0.16894 | 0.003465±0.000447 | 1.41869±0.20336 | 0.003750±0.000538 |
 | F2 HR-KNet Table I | 1,069 | 1.2718* | — | — | — |
@@ -42,6 +42,7 @@ MonDEQ entries are mean±sample SD across completed seeds; raw and normalized me
 | smooth2d Table I MLP | 9,937 | 0.0036* | — | — | — |
 | smooth2d tuned MLP, SiLU (n=3) | 9,937 | 0.001150±0.000042 | — | 0.001171±0.000038 | — |
 
+† Lead audit: the `runs/f2_final/*` runs (F2 u LR .01 and .02, uz LR .01 seed 1, and Pareto) were launched without `--checkpoint`, so they all saved to the shared default `cmos_mondeq_best.pt` while running concurrently. Their end-of-run test numbers may therefore come from another run's weights. Validation numbers are computed in the training loop and are valid. Reruns with per-job checkpoints are in `runs/f2_rerun/` (script `runs/rerun_f2_ckpt.sh`); quote F2 test numbers only from those. The same caveat applies to the F2 uz and LR .02 test values above. F1/smooth2d final runs used explicit checkpoints and are unaffected.
 `*` Table I benchmark RMSE; protocol/source leaves scale and exact split uncertain. Normalized values use the run's standardized targets. Sources for our values: `runs/f1_final/u_lr01_seed*.log`, `runs/f1_final/uz_lr02_seed*.log`, `runs/f2_final/u_lr01_seed*.log`, `runs/f2_final/uz_lr01_seed*.log`, `runs/f2_final/u_lr02_seed*.log`, `runs/s2d_final/u_lr01_seed*.log`; MLP: `bench/results/mlp_tuned_friedman1.json`, `bench/results/mlp_tuned_friedman2.json`, `bench/results/mlp_tuned.json`, `bench/results/mlp_tuned_smooth2d.json`; Table I: `docs/icml_mondeq/baselines_and_protocol.md` and `docs/icml_mondeq/results_f2.md`.
 
 ## 4. Solver and convergence

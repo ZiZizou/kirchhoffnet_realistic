@@ -1,0 +1,11 @@
+problem: friedman2
+loss: huber
+best_epoch: 80
+best_val: 0.000119
+best_mse_orig: 34.162265
+best_rmse_orig: 5.844849
+best_mae_orig: 4.325465
+best_mape_orig: 2.262865
+epochs_run: 400
+elapsed_seconds: 4114.17
+param_count: 1049

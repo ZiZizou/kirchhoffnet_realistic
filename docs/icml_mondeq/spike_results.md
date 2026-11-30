@@ -155,3 +155,41 @@ Compliance-on training at m=.02 finished 200 epochs, had zero logged Newton cap 
 ## Reproduction / aggregation artifacts
 
 `runs/aggregate_spike.py` parses epoch logs and JSON inputs and writes the machine-readable aggregate `runs/spike_tables.json`; invocation: `venv/bin/python runs/aggregate_spike.py`. Files above are cited at each result group; source protocol/theory: `docs/icml_mondeq/design.md`, `docs/icml_mondeq/baselines_and_protocol.md`.
+
+
+## 9. HR-KNet head-to-head (added 2026-11-30, lead)
+
+**How it was run.** HR-KNet was retrained by us on Kaggle (T4 GPU) with the historical Friedman2 recipe: 400 epochs, Huber loss, 1,049 trainable parameters in the current `hw-refactor` code (Table I lists 1,069). Two variants: nominal training, and mismatch-aware training (`--hw-mismatch-sigma isat=0.05,g=0.10,a=0.01,b=0.01,theta=0.1`). Both used our frozen data, with the same validation split and the held-out seed-2027 test split.
+- Kernel: `awekill/hr-knet-friedman2-device-mismatch`.
+- Code: shipped as the private dataset `awekill/kirchhoffnet-hw-refactor-code`, source commit `c39fc14`.
+- Mismatch evaluation: the notebook's checkpoint lookup failed, so the 20-die evaluation was run afterwards on CPU with `kaggle/hrknet_f2_mismatch/run_eval_local.sh`.
+- Outputs: `kaggle/hrknet_f2_mismatch/output/eval_{F2,F2mm}_{val,test}.json`; summary script `kaggle/hrknet_f2_mismatch/summarize_eval.py`.
+
+**Nominal accuracy (raw RMSE)**
+
+| Model (Friedman2) | Params | Val | Test |
+|---|---:|---:|---:|
+| HR-KNet, our rerun, nominal training | 1,049 | 5.84 | 6.30 |
+| HR-KNet, our rerun, mismatch-aware training | 1,049 | 11.53 | 12.10 |
+| HR-KNet, paper Table I | 1,069 | 1.27* | — |
+| monDEQ, nominal (3 seeds) | 1,055 | 0.520 ± 0.014 | 0.591 ± 0.019 |
+
+Our HR-KNet rerun with the paper recipe is about 4.6× worse than Table I. Either Table I used a different metric or split, or the current code branch does not reproduce that run. Against our own rerun on identical data, the monDEQ is about 10× more accurate at the same budget.
+
+**Under mismatch (test split, 20 frozen dies, raw RMSE mean (worst)).** HR-KNet's "g-only" setting mismatches only OTA gm. That is the closest match to our per-crossbar-entry gm mismatch.
+
+| Model | Nominal | 5% gm | 10% gm | default dict ×1 (gm 10%, Isat 5%, a/b 1%, θ 0.1) |
+|---|---:|---:|---:|---:|
+| HR-KNet, nominal training | 6.30 | 19.2 (40.0) | 36.4 (86.1) | 44.5 (151) |
+| HR-KNet, mismatch-aware training | 12.10 | 15.2 (21.5) | 21.4 (36.2) | 24.3 (63.0) |
+| monDEQ m=0.1, trained at 10% (val split†) | 4.60 | 7.19 (10.3) | 11.8 (18.9) | — |
+| monDEQ m=0.15, trained at 11.6% | 4.82 | 7.78 (12.6) at 7% | 11.2 (20.6) at 11.6% | — |
+| MLP 1,069, mismatch-aware (val, weights) | 15.8 | 23.6 | 38.5 (57.7) | — |
+
+† from `runs/robust/mc_aware/train_mismatch_m0.1.json` (val split); the m=0.15 row is the test split from `runs/mm_sigma/mc/s0.116_m0.15.json`.
+
+**Reading.** Under comparable gm mismatch, the mismatch-aware monDEQ has about half the error of mismatch-aware HR-KNet (≈11–12 vs 21.4 at 10–11.6%) and about a third of the error of a mismatch-aware MLP.
+
+**Caveats.**
+- The mismatch models are not identical. HR-KNet's per-edge OTA gm draw and our crossbar-entry draw represent the same physical effect at different granularity, and our model does not yet include Isat, offset or input/readout mismatch.
+- HR-KNet is a single seed.

@@ -39,3 +39,33 @@ def test_implicit_solver_toy():
  assert abs(a.grad.item()-x.item()/(1-a.item())**2)<1e-8
 
 def test_passive_edge_available(): assert isinstance(PassiveEdgeDEQ(2,4),PassiveEdgeDEQ)
+
+def test_batched_solver_matches_independent_solves():
+ from cmos_mondeq.solver import anderson
+ torch.manual_seed(7); a=torch.tensor([.2,.6,.85],dtype=torch.float64); c=torch.tensor([1.,-2.,.5],dtype=torch.float64)
+ f=lambda z:(-z+a[:,None]*z.tanh()+c[:,None])
+ bat,info=anderson(f,torch.zeros(3,1,dtype=torch.float64),beta=.2,tol=1e-10,max_iter=200)
+ singles=[anderson(lambda z,aa=aa,cc=cc:-z+aa*z.tanh()+cc,torch.zeros(1,1,dtype=torch.float64),beta=.2,tol=1e-10,max_iter=200)[0].item() for aa,cc in zip(a,c)]
+ assert torch.allclose(bat[:,0],torch.tensor(singles,dtype=torch.float64),atol=1e-8); assert info['cap_hits']==0
+
+def test_ift_dense_matches_gmres_and_has_all_parameter_gradients():
+ from cmos_mondeq.implicit import implicit_equilibrium
+ torch.manual_seed(9); model=CMOSMonDEQ(2,3).double(); x=torch.randn(2,2,dtype=torch.float64,requires_grad=True)
+ outputs=[]
+ for mode in ('ift-dense','ift-gmres'):
+  model.zero_grad(set_to_none=True); xx=x.detach().clone().requires_grad_(); out=model(xx,grad=mode,tol=1e-10,max_iter=300); out.square().sum().backward();
+  assert xx.grad is not None and xx.grad.norm()>0
+  for name,p in model.named_parameters(): assert p.grad is not None and torch.isfinite(p.grad).all(), name
+  outputs.append((out.detach(),xx.grad.detach(),[p.grad.detach().clone() for p in model.parameters()]))
+ assert torch.allclose(outputs[0][0],outputs[1][0],atol=1e-9)
+ assert torch.allclose(outputs[0][1],outputs[1][1],atol=1e-7,rtol=1e-6)
+ for a,b in zip(outputs[0][2],outputs[1][2]): assert torch.allclose(a,b,atol=1e-7,rtol=1e-6)
+
+def test_quantization_realized_margin_and_die_determinism():
+ torch.manual_seed(1); m=CMOSMonDEQ(2,4,quantize_w=True,xbar_bits=3).double(); w=m.matrix().detach(); scale=w.abs().max(); step=scale/4
+ assert torch.allclose(w/step,(w/step).round(),atol=1e-8)
+ assert certificate(m)['lambda_min_certificate']>0
+ m.set_die(17,.1); a=m.matrix().detach(); m.set_die(17,.1); assert torch.equal(a,m.matrix().detach()); m.set_die(18,.1); assert not torch.equal(a,m.matrix().detach())
+
+def test_zero_sigma_die_and_compliance_off_parity():
+ torch.manual_seed(2); m=CMOSMonDEQ(2,4).double(); x=torch.randn(2,2,dtype=torch.float64); u=torch.randn(2,4,dtype=torch.float64); f=m.field(u,x).detach(); m.set_die(2,0,0); assert torch.equal(f,m.field(u,x).detach()); m.clear_die(); assert torch.equal(f,m.field(u,x).detach())

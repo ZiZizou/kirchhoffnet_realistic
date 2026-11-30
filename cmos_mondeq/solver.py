@@ -1,57 +1,39 @@
-"""Equilibrium solvers adapted from deqnet/src/utils/deq_solver.py (commit 897c30a).
-Original fixed-point/Anderson routines by the deqnet authors; adaptation adds residual
-restart, safe fallback and Winston--Kolter forward-backward splitting.
-"""
-from typing import Callable
+"""Batched independent Anderson: histories, coefficients, residual tests per sample."""
 import torch
-
 @torch.no_grad()
-def fixed_point(f: Callable, v0: torch.Tensor, beta=0.1, tol=1e-6, max_iter=1000):
-    v=v0.clone(); residual=float('inf')
-    for i in range(max_iter):
-        r=f(v); residual=r.abs().max().item()
-        if not torch.isfinite(r).all(): break
-        if residual <= tol: return v, dict(n_iter=i, final_residual=residual, converged=True, cap_hit=False)
-        v=v+beta*r
-    return v, dict(n_iter=max_iter, final_residual=residual, converged=False, cap_hit=True)
-
-@torch.no_grad()
-def anderson(f, v0, m=5, beta=1., tol=1e-6, max_iter=100, growth_limit=1.5):
-    """Anderson acceleration with growth restart and fixed-point fallback."""
-    v=v0.clone(); histx=[]; histr=[]; best=v.clone(); bestres=float('inf'); growth=0; restarted=0
+def anderson(f,v0,m=5,beta=.1,tol=1e-6,max_iter=200,growth_limit=1.5):
+    v=v0.clone(); B=v.reshape(-1,v.shape[-1]).shape[0]; shape=v.shape; flat=lambda q:q.reshape(B,-1)
+    hx=[]; hr=[]; best=v.clone(); bestres=torch.full((B,),float('inf'),device=v.device,dtype=v.dtype); its=torch.zeros(B,dtype=torch.long,device=v.device); restarts=torch.zeros_like(its); growth=torch.zeros_like(its); done=torch.zeros(B,dtype=torch.bool,device=v.device)
     for k in range(max_iter):
-        r=f(v); res=r.abs().max().item()
-        if not torch.isfinite(r).all(): break
-        if res<bestres: bestres=res; best=v.clone()
-        if res<=tol: return v,dict(n_iter=k,final_residual=res,converged=True,cap_hit=False,restarts=restarted)
-        growth = growth+1 if res > growth_limit*bestres else 0
-        if growth>=2:
-            histx.clear(); histr.clear(); growth=0; restarted+=1
-            v=v0.clone() if restarted==1 else best.clone()
-            continue
-        g=v+beta*r; histx.append(g.reshape(-1)); histr.append(r.reshape(-1)); histx=histx[-m:]; histr=histr[-m:]
-        if len(histr)>1:
-            fs=torch.stack(histr,1); gram=fs.T@fs+1e-8*torch.eye(len(histr),device=v.device,dtype=v.dtype)
-            ones=torch.ones(len(histr),device=v.device,dtype=v.dtype)
+        r=f(v); rf=flat(r); vf=flat(v); res=rf.norm(dim=1)/vf.norm(dim=1).clamp_min(1.); finite=torch.isfinite(rf).all(dim=1); done|=(res<=tol)|~finite
+        improve=res<bestres; bestres=torch.where(improve,res,bestres); best=torch.where(improve.reshape((-1,)+(1,)*(v.ndim-1)),v,best); its=torch.where(~done,torch.full_like(its,k+1),its)
+        if done.all(): break
+        growth=torch.where((res>growth_limit*bestres)&~done,growth+1,torch.zeros_like(growth)); restart=(growth>=2)&~done
+        if restart.any():
+            restarts+=restart.long(); growth=torch.where(restart,torch.zeros_like(growth),growth); v=torch.where(restart.reshape((-1,)+(1,)*(v.ndim-1)),best,v)
+        g=v+beta*r; hx.append(flat(g)); hr.append(rf); hx=hx[-m:]; hr=hr[-m:]
+        if len(hr)>1:
+            R=torch.stack(hr,dim=1); gram=R@R.transpose(1,2)+1e-8*torch.eye(len(hr),device=v.device,dtype=v.dtype)[None]
+            ones=torch.ones(B,len(hr),1,device=v.device,dtype=v.dtype)
             try:
-                a=torch.linalg.solve(gram,ones); a=a/a.sum()
-                v=(torch.stack(histx,1)@a).view_as(v)
-            except RuntimeError: v=g
-        else: v=g
-    # deterministic robust fallback with small Euler step from best iterate
-    vf,info=fixed_point(f,best,beta=min(beta,0.05),tol=tol,max_iter=max_iter*4)
-    info.update(cap_hit=not info['converged'],restarts=restarted,anderson_cap=True)
-    return vf,info
-
+                coeff=torch.linalg.solve(gram,ones); coeff=coeff/coeff.sum(dim=1,keepdim=True).clamp_min(1e-20); cand=(torch.stack(hx,dim=1)@coeff).squeeze(-1).reshape_as(v)
+            except RuntimeError: cand=g
+        else:cand=g
+        v=torch.where(done.reshape((-1,)+(1,)*(v.ndim-1)),v,cand)
+    # Per-sample safeguarded damped fixed-point fallback for samples not converged.
+    residuals=[]
+    for j in range(1000):
+        r=f(v); res=flat(r).norm(dim=1)/flat(v).norm(dim=1).clamp_min(1.); pending=(res>tol)&torch.isfinite(res)
+        if not pending.any(): break
+        v=torch.where(pending.reshape((-1,)+(1,)*(v.ndim-1)),v+min(beta,.01)*r,v); its+=pending.long()
+    r=f(v); rr=flat(r).norm(dim=1)/flat(v).norm(dim=1).clamp_min(1.)
+    cap=rr>tol; info={'n_iter':its,'final_residual':rr,'converged':~cap,'cap_hit':cap,'restarts':restarts}
+    info.update(mean_iter=float(its.float().mean()),max_iter=int(its.max()),cap_hits=int(cap.sum()),max_residual=float(rr.max()))
+    return v,info
 @torch.no_grad()
-def forward_backward(W, sigma, drive, gamma, z0, tol=1e-7, max_iter=2000):
-    """Solve 0 in Γσ⁻¹(z)-Wz-drive by relaxed proximal-gradient splitting.
-    Uses z-step z <- σ((Wz+drive)/Γ); contraction is guaranteed by model certificate.
-    """
-    z=z0.clone()
-    for k in range(max_iter):
-        zn=sigma((z@W.T+drive)/gamma)
-        r=(zn-z).abs().max().item()
-        if r<=tol: return zn,dict(n_iter=k+1,final_residual=r,converged=True,cap_hit=False)
-        z=0.5*z+0.5*zn
-    return z,dict(n_iter=max_iter,final_residual=r,converged=False,cap_hit=True)
+def fixed_point(f,v0,beta=.01,tol=1e-6,max_iter=1000):
+    v=v0.clone()
+    for i in range(max_iter):
+        r=f(v); v=v+beta*r; rel=(r.norm(dim=-1)/v.norm(dim=-1).clamp_min(1)).max().item()
+        if rel<=tol:return v,{'n_iter':i+1,'final_residual':rel,'converged':True,'cap_hit':False}
+    return v,{'n_iter':max_iter,'final_residual':rel,'converged':False,'cap_hit':True}

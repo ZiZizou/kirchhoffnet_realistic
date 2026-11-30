@@ -5,71 +5,88 @@ import torch.nn.functional as F
 from .solver import anderson
 
 class CMOSMonDEQ(nn.Module):
-    """Hopfield/crossbar equilibrium u'=-Γu+Wσ(u)+Ux+b with structural margin."""
-    def __init__(self, input_dim, hidden_dim=32, output_dim=1, margin=0.1, gamma0=0.5,
-                 s_max=1.0, alpha=0.01, low_rank=None, quantize_w=False, quantize_vref=False,
-                 mismatch_sigma=0., output_compliance=False):
-        super().__init__(); self.n=hidden_dim; self.margin=float(margin); self.s_max=float(s_max)
-        self.alpha=float(alpha); self.quantize_w=quantize_w; self.quantize_vref=quantize_vref
-        self.mismatch_sigma=float(mismatch_sigma); self.output_compliance=output_compliance
-        self.gamma_raw=nn.Parameter(torch.full((hidden_dim,), math.log(math.expm1(gamma0))))
-        self.a=nn.Parameter(torch.randn(low_rank or hidden_dim,hidden_dim)*.03)
-        self.s=nn.Parameter(torch.randn(hidden_dim,hidden_dim)*.03)
-        self.u=nn.Linear(input_dim,hidden_dim); self.bias=nn.Parameter(torch.zeros(hidden_dim))
-        self.readout=nn.Linear(hidden_dim,output_dim)
-        self.register_buffer('xbar_levels',torch.linspace(-1,1,17))
+    """Hopfield/crossbar DEQ: F=-Gamma*u+W sigma(u)+Ux+b."""
+    def __init__(self,input_dim,hidden_dim=32,output_dim=1,margin=.1,gamma0=.5,s_max=1.,alpha=.01,low_rank=None,quantize_w=False,quantize_vref=False,mismatch_sigma=0.,output_compliance=False,xbar_bits=5,leak_mismatch_sigma=0.):
+        super().__init__(); self.n=hidden_dim; self.margin=float(margin); self.s_max=float(s_max); self.alpha=float(alpha)
+        self.quantize_w=quantize_w; self.quantize_vref=quantize_vref; self.xbar_bits=int(xbar_bits); self.mismatch_sigma=float(mismatch_sigma); self.leak_mismatch_sigma=float(leak_mismatch_sigma); self.output_compliance=output_compliance
+        self.gamma_raw=nn.Parameter(torch.full((hidden_dim,),math.log(math.expm1(gamma0))))
+        self.a=nn.Parameter(torch.randn(hidden_dim,hidden_dim)*.03); self.s=nn.Parameter(torch.randn(hidden_dim,hidden_dim)*.03)
+        self.u=nn.Linear(input_dim,hidden_dim); self.bias=nn.Parameter(torch.zeros(hidden_dim)); self.readout=nn.Linear(hidden_dim,output_dim)
+        self.register_buffer('_die',torch.empty(0)); self.register_buffer('_leak_die',torch.empty(0)); self._die_seed=None
     @property
-    def gamma(self): return F.softplus(self.gamma_raw)+1e-5
-    def matrix(self):
-        g=self.gamma
-        # s_max W = Γ - mI - AᵀA + S-Sᵀ, hence Γ-sym(s_max W) ⪰ mI.
-        A=self.a; gram=A.T@A
-        if gram.shape[0]!=self.n: gram=gram[:self.n,:self.n]
-        raw=torch.diag(g-self.margin)-gram+self.s-self.s.T
-        W=raw/self.s_max
+    def gamma(self):
+        g=F.softplus(self.gamma_raw)+1e-5
+        return g*self._leak_die if self._leak_die.numel() else g
+    def clear_die(self): self._die=torch.empty(0,device=self.gamma_raw.device); self._leak_die=torch.empty(0,device=self.gamma_raw.device); self._die_seed=None
+    def set_die(self,seed,sigma=None,leak_sigma=None):
+        sigma=self.mismatch_sigma if sigma is None else float(sigma); leak_sigma=self.leak_mismatch_sigma if leak_sigma is None else float(leak_sigma)
+        gen=torch.Generator(device=self.a.device); gen.manual_seed(int(seed)); self._die=torch.exp(sigma*torch.randn(self.n,self.n,generator=gen,device=self.a.device,dtype=self.a.dtype)); self._leak_die=torch.exp(leak_sigma*torch.randn(self.n,generator=gen,device=self.a.device,dtype=self.a.dtype)); self._die_seed=int(seed)
+    def matrix(self,training_draw=False):
+        g=F.softplus(self.gamma_raw)+1e-5; raw=torch.diag(g-self.margin)-self.a.T@self.a+self.s-self.s.T; W=raw/self.s_max
         if self.quantize_w:
-            scale=W.abs().amax().clamp_min(1e-8); q=torch.round((W/scale+1)*8).clamp(0,16)
-            quant=(self.xbar_levels[q.long()]-0.5)*2*scale
-            W=W+(quant-W).detach()
-        if self.mismatch_sigma and self.training:
-            W=W*torch.exp(torch.randn_like(W)*self.mismatch_sigma)
+            # Uniform symmetric 2^bits-level grid; scale is full-scale realized weight.
+            levels=2**self.xbar_bits+1; scale=W.detach().abs().amax().clamp_min(1e-12); step=scale/((levels-1)//2)
+            q=torch.round((W/step).clamp(-((levels-1)//2),((levels-1)//2)))*step
+            W=W+(q-W).detach()
+        if self._die.numel(): W=W*self._die
+        elif training_draw and self.training and self.mismatch_sigma: W=W*torch.exp(self.mismatch_sigma*torch.randn_like(W))
         return W
-    def sigma(self,x): return torch.tanh((1.0-self.alpha)*x)+self.alpha*x
-    def field(self,u,x):
-        W=self.matrix(); z=self.sigma(u); f=-self.gamma*u+z@W.T+self.u(x)+self.bias
+    def sigma(self,x): return torch.tanh((1-self.alpha)*x)+self.alpha*x
+    def sigma_prime(self,x): return (1-self.alpha)/torch.cosh((1-self.alpha)*x).square()+self.alpha
+    def compliance_factors(self,u):
+        # Port of fast_heun._leg_factors_fast; u is normalized to +/-1 supply rails.
+        lam,scale,xhard,voff,k,c0=.02,1.,1.,.02,2000.,1.
+        top=(1-lam*u).clamp_min(0.)*(1-torch.exp(-F.softplus((xhard-u)*scale-voff,beta=k)))/c0
+        bot=(1+lam*u).clamp_min(0.)*(1-torch.exp(-F.softplus((xhard+u)*scale-voff,beta=k)))/c0
+        return top,bot
+    def field(self,u,x,training_draw=False):
+        W=self.matrix(training_draw); z=self.sigma(u); injected=z@W.T
         if self.output_compliance:
-            # Destination-voltage-dependent rail factor, deliberately treated as perturbation.
-            f=f*torch.sigmoid(4.0*(1.0-u.abs()))
-        return f
-    def equilibrium(self,x, tol=1e-6,max_iter=200):
-        shape=x.shape[:-1]+(self.n,); init=x.new_zeros(shape)
-        # normalized damped Euler; conservative step based on an exact operator norm estimate
-        def f(v): return self.field(v,x)
-        W=self.matrix(); L=float((self.gamma.max()+torch.linalg.matrix_norm(W,2)*(1+self.alpha)+1e-6).detach())
-        return anderson(f,init,beta=min(1.,1./L),tol=tol,max_iter=max_iter)
-    def forward(self,x,return_info=False):
-        if torch.is_grad_enabled() and self.training:
-            # Differentiable fixed-point warmup for optimization; inference uses accelerated solve.
-            z=x.new_zeros(*x.shape[:-1],self.n); W=self.matrix()
-            L=(self.gamma.max()+torch.linalg.matrix_norm(W,2)*(1+self.alpha)).detach().clamp_min(1.)
-            beta=1.0/L
-            for _ in range(80): z=z+beta*self.field(z,x)
-            resid=self.field(z,x).detach().abs().max().item()
-            info={'n_iter':80,'final_residual':resid,'converged':resid<1e-5,'cap_hit':resid>=1e-5}
-        else: z,info=self.equilibrium(x)
-        y=self.readout(z)
-        return (y,info) if return_info else y
+            top,bot=self.compliance_factors(u)
+            currents=z[:,None,:]*W[None,:,:]
+            injected=(currents.clamp_min(0.)*top[:,:,None]-(-currents).clamp_min(0.)*bot[:,:,None]).sum(-1)
+        return -self.gamma*u+injected+self.u(x)+self.bias
+    def equilibrium(self,x,tol=1e-6,max_iter=200,initial=None):
+        init=x.new_zeros(*x.shape[:-1],self.n) if initial is None else initial
+        # Damped batched Newton on the exact analytic Jacobian; Anderson remains available
+        # as the generic public solver and test path.
+        W=self.matrix(); g=self.gamma; v=init.clone(); B=v.reshape(-1,self.n).shape[0]; xx=x.reshape(B,-1)
+        for k in range(max_iter):
+            f=self.field(v,x).reshape(B,self.n); rel=f.norm(dim=1)/v.reshape(B,self.n).norm(dim=1).clamp_min(1.)
+            if bool((rel<=tol).all()): break
+            d=self.sigma_prime(v).reshape(B,self.n); J=W[None,:,:]*d[:,None,:]-torch.diag_embed(g.expand(B,-1))
+            try: step=torch.linalg.solve(J,-f.unsqueeze(-1)).squeeze(-1).reshape_as(v)
+            except RuntimeError: step=f
+            old=f.norm(dim=1); scale=torch.ones(B,device=v.device,dtype=v.dtype)
+            # Residual-decreasing line search keeps Newton globally safeguarded.
+            for _ in range(12):
+                cand=v+scale.reshape((-1,)+(1,)*(v.ndim-1))*step
+                new=self.field(cand,x).reshape(B,self.n).norm(dim=1)
+                bad=new>old
+                if not bool(bad.any()): break
+                scale=torch.where(bad,scale*.5,scale)
+            v=cand
+        f=self.field(v,x).reshape(B,self.n); residual=f.norm(dim=1)/v.reshape(B,self.n).norm(dim=1).clamp_min(1.); cap=residual>tol
+        its=torch.full((B,),k+1,device=v.device,dtype=torch.long); info={'n_iter':its,'final_residual':residual,'converged':~cap,'cap_hit':cap,'restarts':torch.zeros_like(its),'mean_iter':float(its.float().mean()),'max_iter':int(its.max()),'cap_hits':int(cap.sum()),'max_residual':float(residual.max())}
+        return v,info
+    def forward(self,x,return_info=False,grad='ift-gmres',tol=1e-6,max_iter=200):
+        from .implicit import implicit_equilibrium
+        with torch.no_grad(): z,info=self.equilibrium(x,tol,max_iter)
+        if self.training and grad!='unroll':
+            params=tuple(p for p in self.parameters() if p.requires_grad)
+            z=implicit_equilibrium(lambda q,xx,*_p:self.field(q,xx),x,z,params,method=grad)
+        elif self.training and grad=='unroll':
+            z=x.new_zeros(*x.shape[:-1],self.n); L=(self.gamma.max()+torch.linalg.matrix_norm(self.matrix(),2)*(1+self.alpha)).detach().clamp_min(1.); beta=.5/L
+            for _ in range(1000):
+                r=self.field(z,x); z=z+beta*r
+                if float(r.detach().norm(dim=-1).max())<tol: break
+        y=self.readout(z); return (y,info) if return_info else y
 
 class PassiveEdgeDEQ(nn.Module):
-    """Passive edge ablation: -Γv-Bᵀφ(Bv)+Ux+b."""
     def __init__(self,input_dim,hidden_dim=32,output_dim=1,edges=64,margin=.1):
-        super().__init__(); self.n=hidden_dim; self.margin=margin
-        self.edge=nn.Parameter(torch.randn(edges,hidden_dim)*.1); self.gamma_raw=nn.Parameter(torch.zeros(hidden_dim))
-        self.u=nn.Linear(input_dim,hidden_dim); self.bias=nn.Parameter(torch.zeros(hidden_dim)); self.readout=nn.Linear(hidden_dim,output_dim)
+        super().__init__(); self.n=hidden_dim; self.margin=margin; self.edge=nn.Parameter(torch.randn(edges,hidden_dim)*.1); self.gamma_raw=nn.Parameter(torch.zeros(hidden_dim)); self.u=nn.Linear(input_dim,hidden_dim); self.bias=nn.Parameter(torch.zeros(hidden_dim)); self.readout=nn.Linear(hidden_dim,output_dim)
     @property
     def gamma(self): return F.softplus(self.gamma_raw)+self.margin
-    def field(self,v,x):
-        dif=v@self.edge.T; currents=torch.tanh(dif); return -self.gamma*v-currents@self.edge+self.u(x)+self.bias
+    def field(self,v,x): return -self.gamma*v-torch.tanh(v@self.edge.T)@self.edge+self.u(x)+self.bias
     def forward(self,x,return_info=False):
-        v,info=anderson(lambda q:self.field(q,x),x.new_zeros(*x.shape[:-1],self.n),beta=.1,tol=1e-6,max_iter=200)
-        y=self.readout(v); return (y,info) if return_info else y
+        v,info=anderson(lambda q:self.field(q,x),x.new_zeros(*x.shape[:-1],self.n),beta=.1,tol=1e-6,max_iter=200); y=self.readout(v); return (y,info) if return_info else y

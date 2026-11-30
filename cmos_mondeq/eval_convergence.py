@@ -29,12 +29,12 @@ def _anderson(model, x, beta, tol, max_iter, memory=5):
         g=v+beta*r; hist_x.append(g); hist_r.append(r); hist_x=hist_x[-memory:]; hist_r=hist_r[-memory:]
         if len(hist_r)==1: cand=g
         else:
-            R=torch.stack(hist_r,1); gram=R@R.transpose(1,2)+1e-8*torch.eye(len(hist_r))[None]
-            rhs=torch.ones((b,len(hist_r),1))
+            R=torch.stack(hist_r,1); gram=R@R.transpose(1,2); gram=gram+(1e-6 if x.dtype==torch.float32 else 1e-12)*gram.diagonal(dim1=1,dim2=2).sum(-1).clamp_min(1e-30)[:,None,None]*torch.eye(len(hist_r),dtype=x.dtype)[None]
+            rhs=torch.ones((b,len(hist_r),1),dtype=x.dtype)
             try:
                 coeff=torch.linalg.solve(gram,rhs); den=coeff.sum(1,keepdim=True); den=torch.where(den.abs()<1e-20,torch.full_like(den,1e-20),den); coeff=coeff/den
-                cand=(torch.stack(hist_x,1)@coeff).squeeze(-1)
-            except RuntimeError: cand=g
+                cand=(torch.stack(hist_x,1).transpose(1,2)@coeff).squeeze(-1)
+            except RuntimeError as exc: raise
         v=torch.where(done[:,None],v,cand)
         its[~done]=k+1
     res=model.field(v,x).norm(dim=1)/v.norm(dim=1).clamp_min(1.)
@@ -69,11 +69,11 @@ def evaluate(checkpoint, split='val', max_iter=100, tol=1e-5, threads=1):
                 hx.append(g); hr.append(r); hx=hx[-5:]; hr=hr[-5:]
                 if len(hr)<2: cand=g
                 else:
-                    R=torch.stack(hr,1); gram=R@R.transpose(1,2)+1e-8*torch.eye(len(hr))[None]
+                    R=torch.stack(hr,1); gram=R@R.transpose(1,2); gram=gram+(1e-6 if x.dtype==torch.float32 else 1e-12)*gram.diagonal(dim1=1,dim2=2).sum(-1).clamp_min(1e-30)[:,None,None]*torch.eye(len(hr),dtype=x.dtype)[None]
                     try:
-                        c=torch.linalg.solve(gram,torch.ones(len(x),len(hr),1)); den=c.sum(1,keepdim=True); den=torch.where(den.abs()<1e-20,torch.full_like(den,1e-20),den); c=c/den
-                        cand=(torch.stack(hx,1)@c).squeeze(-1)
-                    except RuntimeError: cand=g
+                        c=torch.linalg.solve(gram,torch.ones(len(x),len(hr),1,dtype=x.dtype)); den=c.sum(1,keepdim=True); den=torch.where(den.abs()<1e-20,torch.full_like(den,1e-20),den); c=c/den
+                        cand=(torch.stack(hx,1).transpose(1,2)@c).squeeze(-1)
+                    except RuntimeError as exc: raise
             v=torch.where(done[:,None],v,cand); its[~done]=k+1
         res=model.field(v,x).norm(dim=1)/v.norm(dim=1).clamp_min(1.)
         return v, {'n_iter':its,'final_residual':res,'cap_hit':res>=tol}

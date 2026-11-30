@@ -11,8 +11,10 @@ def _load(checkpoint, split):
     x = data.get(f'x_{split}', data.get(f'X_{split}')).float()
     y = data[f'y_{split}'].float()
     model = CMOSMonDEQ(x.shape[-1], a.get('hidden', 32), y.shape[-1], margin=a.get('margin', .1),
+        gamma0=a.get('gamma0', .5), alpha=a.get('alpha', .01), low_rank=a.get('rank'),
         quantize_w=a.get('quantize', False), mismatch_sigma=a.get('mismatch_sigma', 0.),
-        output_compliance=a.get('compliance', False))
+        output_compliance=a.get('compliance', False), readout=a.get('readout', 'u'),
+        skip=a.get('skip', False), input_scale=a.get('input_scale', 1.))
     model.load_state_dict(ck['model']); model.eval()
     return ck, model, x, y, data['stats']
 
@@ -53,7 +55,10 @@ def evaluate(checkpoint, split='val', max_iter=100, tol=1e-5, threads=1):
     L=float(model.gamma.max()+torch.linalg.matrix_norm(model.matrix(),2)*(1+model.alpha)); beta=1./max(L,1e-12)
     root, ni=model.equilibrium(x,tol=min(tol,1e-7),max_iter=max(200,max_iter*4))
     if bool(ni['cap_hit'].any()): raise RuntimeError('Newton failed to converge on evaluation split')
-    pred_ref=model.readout(root)
+    pred_ref=model.predict_from_state(root, x)
+    from .certificate import certificate
+    with torch.enable_grad():
+        pointwise_certificate=certificate(model, u=root, x=x)
     from .solver import fixed_point
     # own batched Euler with an honest cap
     def run_euler(anderson):
@@ -86,7 +91,7 @@ def evaluate(checkpoint, split='val', max_iter=100, tol=1e-5, threads=1):
     rmses={}
     from bench.datasets import rmse_raw
     for name,(u,info) in sols.items():
-        dif=(model.readout(u)-pred_ref)
+        dif=(model.predict_from_state(u, x)-pred_ref)
         rmses[name]={'normalized':float(dif.square().mean().sqrt()),'raw':float((dif*float(stats['y_std'])).square().mean().sqrt())}
         solver_stats[name]={**_stats(info['n_iter'],info['cap_hit']),'mean_residual':float(info['final_residual'].mean())}
     # ODE RK4 from zero plus five shared random starts per example, dimensionless t/tau.
@@ -112,7 +117,8 @@ def evaluate(checkpoint, split='val', max_iter=100, tol=1e-5, threads=1):
     stacked=torch.stack(spreads); spread=(stacked.max(0).values-stacked.min(0).values).abs().amax(1)
     return {'checkpoint':checkpoint,'split':split,'samples':len(x),'L':L,'beta':beta,'solvers':solver_stats,'output_rmse_vs_newton':rmses,
       'ode_tau_time':{'mean':float(finite.mean()) if finite.numel() else None,'p95':float(torch.quantile(finite,.95)) if finite.numel() else None,'max':float(finite.max()) if finite.numel() else None,'unsettled':int((~torch.isfinite(ode)).sum()),'starts_per_sample':len(starts)},
-      'multistart_max_spread':float(spread.max()), 'newton_caps':int(ni['cap_hit'].sum())}
+      'multistart_max_spread':float(spread.max()), 'newton_caps':int(ni['cap_hit'].sum()),
+      'u_space_lambda_min_neg_symJ':{k:pointwise_certificate[k] for k in ('u_space_lambda_min_neg_symJ_min','u_space_lambda_min_neg_symJ_median','u_space_lambda_min_neg_symJ_mean','u_space_lambda_min_neg_symJ_fraction_negative')}}
 
 
 def main():

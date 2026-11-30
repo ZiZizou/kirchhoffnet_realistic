@@ -17,14 +17,14 @@ def evaluate(checkpoint, dies=20, sigma_scales=(.5,1.,2.), leak_sigma=0., split=
         nominal_sigma=sigma_gm*float(scale)
         model.clear_die()
         with torch.no_grad():
-            uz,_=model.equilibrium(x,tol=1e-7,max_iter=400); nominal=model.readout(uz)
+            uz,_=model.equilibrium(x,tol=1e-7,max_iter=400); nominal=model.predict_from_state(uz,x)
             nominal_norm=float((nominal-y).square().mean().sqrt()); nominal_raw=float(rmse_raw(nominal,y,stats))
         rows=[]
         for seed in range(dies):
             model.set_die(seed,nominal_sigma,leak_sigma)
             with torch.no_grad():
                 eq,info=model.equilibrium(x,tol=1e-7,max_iter=400)
-                pred=model.readout(eq)
+                pred=model.predict_from_state(eq,x)
                 norm=float((pred-y).square().mean().sqrt()); raw=float(rmse_raw(pred,y,stats))
                 cert=certificate(model)
                 L=float(cert['lipschitz_upper_bound']); beta=1./max(L,1e-12)

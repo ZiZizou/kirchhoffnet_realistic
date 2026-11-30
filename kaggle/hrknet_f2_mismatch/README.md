@@ -1,11 +1,11 @@
 # HR-KNet Friedman2 device-mismatch run
 
-Kaggle GPU notebook for the historical Friedman2 HR-KNet recipe, comparing nominal training with R3-style mismatch-aware training. The source checkout is cloned using the same Kaggle `GITHUB_TOKEN` secret mechanism as the existing `kaggle_friedman2.ipynb`; no token is stored in this directory.
+Kaggle GPU notebook for the historical Friedman2 HR-KNet recipe, comparing nominal training with R3-style mismatch-aware training. The exact source checkout is shipped as the private Kaggle dataset `awekill/kirchhoffnet-hw-refactor-code`; no Kaggle user secret is needed.
 
 ## Before running
 
-1. In Kaggle, add a notebook secret named `GITHUB_TOKEN` with read access to `ZiZizou/kirchhoffnet_realistic` (branch `hw-refactor`). This is required by the existing private-repository clone mechanism.
-2. Push the notebook (after updating `kernel-metadata.json` `id` to your Kaggle username if needed) and enable the GPU accelerator.
+1. Ensure the private code dataset is attached (already declared in `kernel-metadata.json`) and GPU accelerator is enabled.
+2. Push the notebook (after updating `kernel-metadata.json` `id` to your Kaggle username if needed).
 3. Run default queue `F2:0,F2mm:0`; set `KNB_RUNS=F2:0,F2:0,...` only if intentionally repeating. Expand to seeds 0–2 after confirming session time.
 
 The historical ideal T4 timing in `docs/kaggle_friedman2.md` is about 4,014 s (67 min) per 400-epoch run. Two variants at seed 0 are approximately 2.25 GPU-hours; six runs are approximately 6.7 GPU-hours before mismatch overhead and evaluation. Runtime estimates are not guarantees. The notebook writes logs, model checkpoints, CSV/JSON summaries, and a ZIP under `/kaggle/working`.

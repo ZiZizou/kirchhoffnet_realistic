@@ -7,5 +7,12 @@
   "is_private": true,
   "enable_gpu": true,
   "enable_internet": true,
-  "keywords": ["friedman2", "kirchhoffnet", "device-mismatch"]
+  "keywords": [
+    "friedman2",
+    "kirchhoffnet",
+    "device-mismatch"
+  ],
+  "dataset_sources": [
+    "awekill/kirchhoffnet-hw-refactor-code"
+  ]
 }

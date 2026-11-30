@@ -49,3 +49,6 @@ tree_rematch/
 kirchhoffnet/
 # DEQ run artifacts (large, local only)
 artifacts/
+
+# Kaggle private dataset staging copy (metadata remains versioned)
+kaggle/hrknet_f2_mismatch/dataset/code/

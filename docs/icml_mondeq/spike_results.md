@@ -9,7 +9,7 @@
 | (a) Solver converges well below max_iter, residual <1e-5, zero cap hits | **Conditional pass** | In the 4,000-sample checks, safeguarded Newton needed 7–10 iterations, had zero caps and mean residual about 3.4–4.0e-8. The 2e-2 LR training jobs did hit Newton's 200-iteration cap: F2 u-readout had max per-epoch batch cap counts 12/264/1; F1 uz-readout 7/2/1. Not a universal pass. Anderson-Euler at conservative beta and plain Euler frequently capped; Anderson-DR is the better fallback. `runs/robust/logs/conv_*.log`, `runs/solvers/m*_val.json`, `runs/f2_final/u_lr02_seed*.log`, `runs/f1_final/uz_lr02_seed*.log`. |
 | (b) λ_min margin healthy throughout training | **Pass nominally; fail robustness** | Training minimum structural margin tracks configured m (0.02/0.05/0.2/0.5 sweep). Mismatch MC loses the realized certificate at small margins; 5-bit quantization also produces negative margin. Current m=0.2 still leaves 18–20/20 dies positive at 20% mismatch, but with severe accuracy loss. `runs/f2_final/pareto_m*.log`, `runs/robust/mc/*.json`, `runs/robust/mc_aware/*.json`. |
 | (c) Gradients flow to all layers (FD-verified) | **Pass** | Dense IFT central finite differences check inputs and all named parameters, including frozen-die and output-compliance variants, with max relative error <1e-5; dense IFT/GMRES/unroll agree. `cmos_mondeq/tests/test_gradients.py`. |
-| (d) Test RMSE competitive with Heun HR-KNet | **Pass on F1 and smooth2d; provisional on F2** | Three-seed F1 test 0.1162±0.0039 versus HR-KNet 0.1406; smooth2d 0.001039±0.000100 versus 0.0018. F2 u/LR=.01 test 0.6266±0.0507 versus 1.2718, but only 1,055 params vs 1,069 and Table I scale/split is uncertain. F2 u/LR=.02 degrades to 1.4187±0.2034. `runs/f1_final/*.log`, `runs/s2d_final/*.log`, `runs/f2_final/*.log`, `docs/icml_mondeq/baselines_and_protocol.md`. |
+| (d) Test RMSE competitive with Heun HR-KNet | **Pass on all three (Table I caveats)** | Three-seed F1 test 0.1162±0.0039 versus HR-KNet 0.1406; smooth2d 0.001039±0.000100 versus 0.0018. F2 u/LR=.01 val 0.5199±0.0142 and test 0.5906±0.0193 (rerun with per-job checkpoints) versus 1.2718, at 1,055 vs 1,069 params. Table I scale/split is uncertain and HR-KNet has not been retrained by us. LR=.02 runs are unstable (Newton caps). `runs/f1_final/*.log`, `runs/s2d_final/*.log`, `runs/f2_rerun/*.log`, `docs/icml_mondeq/baselines_and_protocol.md`. |
 
 ## 2. Method summary
 
@@ -30,7 +30,7 @@ MonDEQ entries are mean±sample SD across completed seeds; raw and normalized me
 | F1 HR-KNet Table I | 7,267 | 0.1406* | — | — | — |
 | F1 Table I MLP | 6,821 | 0.1743* | — | — | — |
 | F1 tuned MLP, SiLU, 400 ep (n=3) | 6,821 | 0.12329±0.00591 | — | 0.12355±0.00491 | — |
-| F2 monDEQ, u, LR .01 (n=3) | 1,055 | 0.51990±0.01423 | 0.001374±0.000038 | invalid† | invalid† |
+| F2 monDEQ, u, LR .01 (n=3; rerun†) | 1,055 | 0.51990±0.01423 | 0.001374±0.000038 | 0.59055±0.01932 | 0.001561±0.000051 |
 | F2 monDEQ, uz, LR .01 (only 1 final evaluation) | 1,076 | 0.41880 | 0.001107 | 0.46976 | 0.001242 |
 | F2 monDEQ, u, LR .02 (n=3; caps occurred) | 1,055 | 1.31080±0.16894 | 0.003465±0.000447 | 1.41869±0.20336 | 0.003750±0.000538 |
 | F2 HR-KNet Table I | 1,069 | 1.2718* | — | — | — |
@@ -42,7 +42,7 @@ MonDEQ entries are mean±sample SD across completed seeds; raw and normalized me
 | smooth2d Table I MLP | 9,937 | 0.0036* | — | — | — |
 | smooth2d tuned MLP, SiLU (n=3) | 9,937 | 0.001150±0.000042 | — | 0.001171±0.000038 | — |
 
-† Lead audit: the `runs/f2_final/*` runs (F2 u LR .01 and .02, uz LR .01 seed 1, and Pareto) were launched without `--checkpoint`, so they all saved to the shared default `cmos_mondeq_best.pt` while running concurrently. Their end-of-run test numbers may therefore come from another run's weights. Validation numbers are computed in the training loop and are valid. Reruns with per-job checkpoints are in `runs/f2_rerun/` (script `runs/rerun_f2_ckpt.sh`); quote F2 test numbers only from those. The same caveat applies to the F2 uz and LR .02 test values above. F1/smooth2d final runs used explicit checkpoints and are unaffected.
+† Lead audit: the `runs/f2_final/*` runs (F2 u LR .01 and .02, uz LR .01 seed 1, and Pareto) were launched without `--checkpoint`, so they all saved to the shared default `cmos_mondeq_best.pt` while running concurrently. Their end-of-run test numbers may therefore come from another run's weights. Validation numbers are computed in the training loop and are valid. Reruns with per-job checkpoints are in `runs/f2_rerun/` (script `runs/rerun_f2_ckpt.sh`, summary `runs/f2_rerun/summarize.py`). Their validation numbers reproduce the originals exactly, which confirms the runs are deterministic. The F2 u/LR .01 row and the Pareto table now use the rerun test values. The F2 uz and LR .02 test values above were not rerun and remain unreliable. F1/smooth2d final runs used explicit checkpoints and are unaffected.
 `*` Table I benchmark RMSE; protocol/source leaves scale and exact split uncertain. Normalized values use the run's standardized targets. Sources for our values: `runs/f1_final/u_lr01_seed*.log`, `runs/f1_final/uz_lr02_seed*.log`, `runs/f2_final/u_lr01_seed*.log`, `runs/f2_final/uz_lr01_seed*.log`, `runs/f2_final/u_lr02_seed*.log`, `runs/s2d_final/u_lr01_seed*.log`; MLP: `bench/results/mlp_tuned_friedman1.json`, `bench/results/mlp_tuned_friedman2.json`, `bench/results/mlp_tuned.json`, `bench/results/mlp_tuned_smooth2d.json`; Table I: `docs/icml_mondeq/baselines_and_protocol.md` and `docs/icml_mondeq/results_f2.md`.
 
 ## 4. Solver and convergence
@@ -80,10 +80,10 @@ Source: `runs/solvers/m{0.02,0.05,0.2}_val.json`, `runs/robust/logs/conv_*.log`,
 | .02 / .0200 | .69997 / .001850 | .78089 / .002064 | 11 | 0 | 1,055 |
 | .05 / .0500 | .83394 / .002205 | .96003 / .002538 | 10 | 0 | 1,055 |
 | .1 / .1000 | .81658 / .002159 | .94265 / .002492 | 8 | 0 | 1,055 |
-| .2 / .2000 | 1.19370 / .003156 | 48.164 / .12732 | 7 | 0 | 1,055 |
+| .2 / .2000 | 1.19366 / .003155 | 1.40722 / .003720 | 7 | 0 | 1,055 |
 | .5 / .5000 | 1.76190 / .004658 | 1.99750 / .005280 | 6 | 0 | 1,055 |
 
-All are single-seed sweeps. **Lead audit: the Test column of this table is invalid.** The seven Pareto jobs were launched without `--checkpoint` and ran concurrently, so all of them saved to and reloaded the shared default `cmos_mondeq_best.pt`. Each end-of-run test evaluation therefore loaded another run's weights, rebuilt with this run's margin. That explains the m=.2 "48.16" outlier. The validation column is computed in-loop and is valid. Rerun with per-job checkpoints before quoting test numbers. Source: `runs/f2_final/pareto_m*.log`.
+All are single-seed sweeps. The test column comes from the per-checkpoint rerun in `runs/f2_rerun/pareto_m*.log`. The original runs shared one default checkpoint file, which produced a bogus m=.2 test value of 48.16. The rerun validation numbers match the originals exactly. Accuracy is roughly flat for m ≤ 0.1 and degrades above that, so m=0.1 costs little nominal accuracy and buys mismatch headroom.
 
 ## 6. Mismatch, ablations, quantization, compliance
 

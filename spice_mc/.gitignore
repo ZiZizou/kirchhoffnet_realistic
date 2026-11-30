@@ -1,0 +1,10 @@
+raw_*/
+mc_try/
+mc_raw/
+log_*.txt
+mc_try.log
+*.ahdlSimDB/
+display.drf
+cds.lib
+tech.lib
+pdk.cdsinit

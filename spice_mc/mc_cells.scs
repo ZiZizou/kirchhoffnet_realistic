@@ -1,0 +1,27 @@
+// GF22FDX RVT mismatch MC: NMOS current mirror + NMOS differential pair (lead draft).
+// Per-iteration data kept with savefamilyplots=yes. Model section passed via include below.
+simulator lang=spectre
+parameters VDD=0.8 W=10u L=300n AF=1 ISET=28n VDIFF=0
+include "/CMC/kits/gf22fdx/22FDX-EXT/V1.0_4.1/Models/Spectre/models/design_wrapper.lib.scs" section=tt_localmc_post
+simulatorOptions options temp=27
+
+// ---- current mirror: diode Md fed by ideal Iref, output Mo held at 0.4 V by Vmo
+Iref (vdd dmd) isource dc=ISET
+Vdd (vdd 0) vsource dc=VDD
+Md (dmd dmd 0 0) nfet w=W*AF l=L
+Mo (dmo dmd 0 0) nfet w=W*AF l=L
+Vmo (dmo 0) vsource dc=0.4
+
+// ---- differential pair: ideal tail, drains held at 0.4 V, current read through Vdp/Vdn
+Itail (tail 0) isource dc=ISET
+Vgp (gp 0) vsource dc=0.4+VDIFF/2
+Vgn (gn 0) vsource dc=0.4-VDIFF/2
+Vdp (dp 0) vsource dc=0.4
+Vdn (dn 0) vsource dc=0.4
+MnP (dp gp tail 0) nfet w=W*AF l=L
+MnN (dn gn tail 0) nfet w=W*AF l=L
+
+save Vmo:p Vdp:p Vdn:p
+mc1 montecarlo numruns=200 variations=mismatch seed=71823 savefamilyplots=yes donominal=yes {
+  dcD dc param=VDIFF start=-30m stop=30m step=0.5m
+}

@@ -1,0 +1,35 @@
+// Geometry-scaling sanity test for local mismatch (lead). Four independent mirrors, literal sizes.
+simulator lang=spectre
+include "/CMC/kits/gf22fdx/22FDX-EXT/V1.0_4.1/Models/Spectre/models/design_wrapper.lib.scs" section=tt_localmc_post
+parameters area_mm_adj_sw=0
+simulatorOptions options temp=27
+Vdd (vdd 0) vsource dc=0.8
+// A: 10u x 300n
+IrA (vdd dA) isource dc=28n
+MdA (dA dA 0 0) nfet w=10u l=300n
+MoA (oA dA 0 0) nfet w=10u l=300n
+VoA (oA 0) vsource dc=0.4
+// B: 40u x 300n single finger
+IrB (vdd dB) isource dc=28n
+MdB (dB dB 0 0) nfet w=40u l=300n
+MoB (oB dB 0 0) nfet w=40u l=300n
+VoB (oB 0) vsource dc=0.4
+// C: 10u x 300n, nf=4 (total W 40u if w is total) -- check log for interpretation
+IrC (vdd dC) isource dc=28n
+MdC (dC dC 0 0) nfet w=40u l=300n nf=4
+MoC (oC dC 0 0) nfet w=40u l=300n nf=4
+VoC (oC 0) vsource dc=0.4
+// D: 10u x 1.2u (4x area via L)
+IrD (vdd dD) isource dc=28n
+MdD (dD dD 0 0) nfet w=10u l=1.2u
+MoD (oD dD 0 0) nfet w=10u l=1.2u
+VoD (oD 0) vsource dc=0.4
+// E: 10u x 300n, multiplier m=4
+IrE (vdd dE) isource dc=28n
+MdE (dE dE 0 0) nfet w=10u l=300n m=4
+MoE (oE dE 0 0) nfet w=10u l=300n m=4
+VoE (oE 0) vsource dc=0.4
+save VoA:p VoB:p VoC:p VoD:p VoE:p
+mc1 montecarlo numruns=200 variations=mismatch seed=4242 savefamilyplots=yes {
+  op1 dc
+}

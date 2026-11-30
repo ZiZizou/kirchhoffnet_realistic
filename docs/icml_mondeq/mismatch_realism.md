@@ -25,3 +25,35 @@ For the fit's 1× cell, 28 nA with W=10 um, L=0.3 um implies 3 um². This calcul
 `g` is the per-entry multiplicative small-signal transconductance factor; `isat` is per-entry multiplicative output-current scale; `theta` is normalized input offset. Derive each from MC at the actual circuit operating point, using sample standard deviation divided by mean for gm and Isat, and differential-transfer zero-crossing standard deviation divided by `Vu` for theta. Preserve covariance between gm and Isat if the model allows it. `a`/`b` are transfer-shape mismatches and are not directly identified by this pair-only exercise.
 
 Current defaults (`isat=.05`, `g=.10`, `a=.01`, `b=.01`, `theta=.1`) have undocumented provenance. The illustrative mirror result supports neither an exact 5% Isat nor 10% gm claim; notably gm in a differential pair can vary much less than branch current when tail current is fixed, while absolute saturation current tracks the tail source. Do not present defaults as measured 22FDX mismatch. Interim paper recommendation: label these as stress-test assumptions and report them separately from fabrication-grounded mismatch. For a 1× 3 um² weak-inversion mirror, use ~4.2% pair mismatch as a transparent **illustrative Pelgrom-only stress point** (or ~3% single-device current sigma); run sensitivity at 1×/4×/16× and use 1/√area. Hold g/theta at values only when backed by PDK MC or label them assumptions; area-16 Pelgrom-only offset/current should shrink about 4×. For final paper numbers, obtain GF documentation-authorized coefficients or, preferably, 200+ mismatch-only Spectre runs and report actual sigma/mean, seed, temperature, geometry, and topology.
+
+
+## Spectre mismatch Monte Carlo results (lead, 2026-11-30) — supersedes the analytic estimate above
+
+Setup: Spectre 23.1, wrapper section `tt_localmc_post` (local MC, `mc_sw=1`), `montecarlo variations=mismatch numruns=200 savefamilyplots=yes`, RVT nfet, 27 C, 0.8 V, drains at 0.4 V, ideal reference/tail currents. Decks/extraction: `spice_mc/mc_cells.scs`, `spice_mc/mc_extract.py`, `spice_mc/run_cases.csh`, `spice_mc/geom_test*.scs`, `spice_mc/geom_extract.py`; results `spice_mc/results.json`. Only simulated statistics are recorded; no PDK coefficients.
+
+| Case (28 nA unless noted) | 1:1 mirror σ(I)/µ | diff-pair offset σ | pair gm σ/µ |
+|---|---:|---:|---:|
+| 10u/300n (3 µm²), default model | 14.1% | 4.05 mV | ≈0 (1e-5) |
+| 4× area, default | 17.4% | 4.99 mV | ≈0 |
+| 16× area, default | 22.9% | 6.56 mV | ≈0 |
+| 10u/300n at 100 nA, default | 14.1% | 4.05 mV | ≈0 |
+
+The pair gm spread is ≈0 because a weak-inversion pair's gm = I_tail/(2 n U_T) and the tail is ideal here. **An OTA's gm/Isat mismatch is therefore set by its tail current mirror**, so the mirror σ(I)/µ is the right proxy for our per-entry σ_gm and σ_Isat.
+
+The mismatch *increases* with area under the default model. The GF22FDX model reference guide documents a large-area mismatch adjustment for matched FETs above about 1 µm² (`area_mm_adj_sw`, default on). It also documents a near-range spatial term (`acv_opt_sw`, default off). Both depend on how far apart the matched devices sit, so plain 1/√area Pelgrom scaling is not expected. Geometry test with 5 independent 28 nA mirrors (σ(I)/µ, 200 runs):
+
+| Mirror geometry | default (`area_mm_adj_sw=1`) | `area_mm_adj_sw=0` |
+|---|---:|---:|
+| 10u/300n | 15.8% | 7.4% |
+| 40u/300n, 1 finger | 19.0% | 6.6% |
+| 40u/300n, nf=4 | 13.5% | 3.5% |
+| 10u/1.2u | 16.8% | 5.9% |
+| 10u/300n, m=4 | 14.3% | 6.8% |
+
+Caveat: the zero-mismatch control (nominal section) is not yet verified; that deck must be restructured to emit per-run data.
+
+**Interpretation for the paper.**
+- With the foundry's default statistics, a weak-inversion tail mirror at the planned 3 µm² sizing has about 14% current mismatch. The repo's 10% default σ_g is therefore *not* pessimistic for weak-inversion OTAs at this size.
+- Getting to a few percent needs deliberate matching: multi-finger interdigitated devices (about 3.5% here with the large-area adjustment off), strong-inversion (lower gm/Id) or longer mirrors.
+- The paper should state the assumed layout and bias and sweep σ_gm ∈ {≈3.5%, 7%, 14%} as PDK-MC-grounded points.
+- The intended layout and bias choice belongs to the designer and sets the headline σ.

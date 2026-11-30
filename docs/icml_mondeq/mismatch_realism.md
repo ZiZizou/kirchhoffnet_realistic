@@ -57,3 +57,41 @@ Caveat: the zero-mismatch control (nominal section) is not yet verified; that de
 - Getting to a few percent needs deliberate matching: multi-finger interdigitated devices (about 3.5% here with the large-area adjustment off), strong-inversion (lower gm/Id) or longer mirrors.
 - The paper should state the assumed layout and bias and sweep σ_gm ∈ {≈3.5%, 7%, 14%} as PDK-MC-grounded points.
 - The intended layout and bias choice belongs to the designer and sets the headline σ.
+
+
+## Layout practices and extended GF22FDX sweeps (2026-11-30)
+
+### What the model represents
+
+The reference guide describes two separable topics: local FET mismatch and deterministic layout-dependent effects (LDE/LLE). For local mismatch, `nf` is an explicit device/mismatch multiplicity parameter. More fingers can average local variations, while the physical layout should interdigitate matched fingers and arrange them common-centroid to reject gradients. The guide advises many small fingers (about ten or more) and minimizing the separation between matched centroids. Large-area FDSOI devices can show near-range spatial mismatch: it changes with centroid separation over the near-range and levels off at wider separation, with stronger effects for thin-oxide PMOS. The released netlist interface has the global `acv_opt_sw` and per-device `acv_opt` switches (the latter may inherit the global setting); `pc_dist`/orientation controls are reserved in this model release. No user-set numeric centroid-distance field was found in the published instance parameter list. Thus these schematic decks can bracket the spatial-model switch but cannot claim an actual minimum-spacing/common-centroid simulation. The actual placement must be verified in layout-aware extraction; don't treat the schematic's compact `nf` instance as a drawn interdigitated structure.
+
+The guide's `area_mm_adj_sw` is a global large-area mismatch-model adjustment. Although the guide lists turning it off as a best-case model bracket and on as worst/default, it is not a physical layout operation. It is left at the wrapper default (`1`) for the sign-off-relevant results here; the previous exploratory `area_mm_adj_sw=0` results in the earlier section are sensitivity data only, not the recommendation. Likewise, `acv_opt_sw` is left at its default (`0`) for the primary sweeps. An explicit per-device `acv_opt=1` sensitivity run activates the near-range term; it does not assign a physical spacing.
+
+LDE input parameters describe actual layout context, not a license to suppress mismatch: `sa`/`sb` (and related edge-distance fields) describe source/drain extension to RX/isolation edges and feed stress/LoD behavior; well-proximity inputs and the `ptwell` control describe well-edge proximity. Keep matched devices' edge/well environments symmetric, obey recommended edge distances, and use identical RX fill/dummies around the pair. Dummies, identical fill, well-edge symmetry, and a centroid arrangement are physical practices; they are not represented by simply changing `nf` in this schematic. `nf` itself can also affect model averaging and should be set to the intended finger count.
+
+### New simulations
+
+Spectre 23.1; GF22FDX `tt_localmc_post` local mismatch; 28 nA; 27 C; RVT; output drain at 0.4 V; 200 runs per configuration; sample standard deviation divided by sample mean. `area_mm_adj_sw` and global `acv_opt_sw` remain at wrapper defaults. Width is total W=40 µm across the stated NF in these decks; gate area is W×L per transistor. Values are simulated statistics only; no proprietary model coefficients are included.
+
+| Sweep | Geometry (W/L, NF) | Gate area/device (µm²) | σ(I)/µ |
+|---|---|---:|---:|
+| NF sweep | 40u/300n, NF=1 | 12 | 17.94% |
+|  | 40u/300n, NF=2 | 12 | 14.94% |
+|  | 40u/300n, NF=4 | 12 | 13.55% |
+|  | 40u/300n, NF=8 | 12 | 11.48% |
+|  | 40u/300n, NF=16 | 12 | 11.64% |
+| L sweep | 40u/300n, NF=10 | 12 | 11.61% |
+|  | 40u/600n, NF=10 | 24 | 11.95% |
+|  | 40u/1u, NF=10 | 40 | 13.93% |
+|  | 40u/2u, NF=10 | 80 | 17.91% |
+| Mirror polarities, candidate NF=16 | NMOS 40u/300n, NF=16 | 12 | 11.64% |
+|  | PMOS 40u/300n, NF=16 | 12 | 11.48% |
+| Spatial switch sensitivity | NMOS 40u/300n, NF=8, `acv_opt=1` on both devices | 12 | 12.64% |
+
+The NF sweep reduces current spread from 17.94% at NF=1 to about 11.5% by NF=8–16, while additional channel length did not improve this setup under the enabled large-area model. This is not conventional area-only Pelgrom scaling. The explicit `acv_opt=1` run is a switch sensitivity only (12.64% versus 11.48% for the NF=8 default-switch run), not a measurement at a particular separation.
+
+For the candidate 40u/300n, NF=16, a separate 200-run paired-device DC sweep gave a differential current-crossing offset σ=3.16 mV (mean offset 0.037 mV). The matching NF=16 NMOS and PMOS mirror current spreads were 11.64% and 11.48%. The differential pair uses an ideal 28 nA tail, so its branch-current/gm spread is not a measure of tail-source variation; for an OTA use the tail-mirror current spread as a first-order σ_gm proxy. A practical recommendation is a compact, symmetric NF=16 interdigitated/common-centroid mirror with matched dummy/fill and edge/well context, at 40u/300n per device. With this exact electrical geometry, use σ_gm≈11.6% as the PDK-MC proxy and pair input-offset σ≈3.16 mV. The NF=8 variant is nearly identical at 11.48% mirror σ and may be chosen if area/routing favors fewer fingers, but NF=16 follows the guide's many-finger layout advice.
+
+### Zero-mismatch control
+
+A single nominal-section (`tt_fet_post`) operating-point run with two separate, equal 40u/300n NF=16 mirrors produced output currents of 28.35601840219905 nA and 28.3560184022098 nA. The relative difference is at numerical-roundoff scale (about 4e-13); there is no MC distribution in this nominal control, so its σ is zero to reported precision. A 200-run `variations=mismatch` experiment, not nominal MC, is required to estimate nonzero σ. The primary decks and extractor are `spice_mc/layout_*.scs` and `spice_mc/layout_extract.py`; raw simulator outputs are intentionally not committed.

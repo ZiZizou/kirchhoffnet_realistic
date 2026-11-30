@@ -1,0 +1,13 @@
+// Spatial-model switch bracket; acv_opt=1 on each device, not a common-centroid encoding.
+simulator lang=spectre
+include "/CMC/kits/gf22fdx/22FDX-EXT/V1.0_4.1/Models/Spectre/models/design_wrapper.lib.scs" section=tt_localmc_post
+simulatorOptions options temp=27
+Vdd (vdd 0) vsource dc=0.8
+Ir (vdd d) isource dc=28n
+Md (d d 0 0) nfet w=40u l=300n nf=8 acv_opt=1
+Mo (o d 0 0) nfet w=40u l=300n nf=8 acv_opt=1
+Vo (o 0) vsource dc=0.4
+save Vo:p
+mc1 montecarlo numruns=200 variations=mismatch seed=62034 savefamilyplots=yes {
+ op1 dc
+}

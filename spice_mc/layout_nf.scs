@@ -1,0 +1,30 @@
+// Equal total width/length NF sweep; each mirror is an independent cell.
+simulator lang=spectre
+include "/CMC/kits/gf22fdx/22FDX-EXT/V1.0_4.1/Models/Spectre/models/design_wrapper.lib.scs" section=tt_localmc_post
+simulatorOptions options temp=27
+Vdd (vdd 0) vsource dc=0.8
+parameters ISET=28n
+Ir1 (vdd d1) isource dc=ISET
+Md1 (d1 d1 0 0) nfet w=40u l=300n nf=1
+Mo1 (o1 d1 0 0) nfet w=40u l=300n nf=1
+Vo1 (o1 0) vsource dc=0.4
+Ir2 (vdd d2) isource dc=ISET
+Md2 (d2 d2 0 0) nfet w=40u l=300n nf=2
+Mo2 (o2 d2 0 0) nfet w=40u l=300n nf=2
+Vo2 (o2 0) vsource dc=0.4
+Ir4 (vdd d4) isource dc=ISET
+Md4 (d4 d4 0 0) nfet w=40u l=300n nf=4
+Mo4 (o4 d4 0 0) nfet w=40u l=300n nf=4
+Vo4 (o4 0) vsource dc=0.4
+Ir8 (vdd d8) isource dc=ISET
+Md8 (d8 d8 0 0) nfet w=40u l=300n nf=8
+Mo8 (o8 d8 0 0) nfet w=40u l=300n nf=8
+Vo8 (o8 0) vsource dc=0.4
+Ir16 (vdd d16) isource dc=ISET
+Md16 (d16 d16 0 0) nfet w=40u l=300n nf=16
+Mo16 (o16 d16 0 0) nfet w=40u l=300n nf=16
+Vo16 (o16 0) vsource dc=0.4
+save Vo1:p Vo2:p Vo4:p Vo8:p Vo16:p
+mc1 montecarlo numruns=200 variations=mismatch seed=62031 savefamilyplots=yes {
+ op1 dc
+}

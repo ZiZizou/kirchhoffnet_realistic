@@ -1,0 +1,15 @@
+// Nominal-model zero-mismatch control: two equal, separate RVT NMOS mirror cells.
+simulator lang=spectre
+include "/CMC/kits/gf22fdx/22FDX-EXT/V1.0_4.1/Models/Spectre/models/design_wrapper.lib.scs" section=tt_fet_post
+simulatorOptions options temp=27
+Vdd (vdd 0) vsource dc=0.8
+Ir1 (vdd d1) isource dc=28n
+Mdr1 (d1 d1 0 0) nfet w=40u l=1u nf=10
+Mor1 (o1 d1 0 0) nfet w=40u l=1u nf=10
+Vo1 (o1 0) vsource dc=0.4
+Ir2 (vdd d2) isource dc=28n
+Mdr2 (d2 d2 0 0) nfet w=40u l=1u nf=10
+Mor2 (o2 d2 0 0) nfet w=40u l=1u nf=10
+Vo2 (o2 0) vsource dc=0.4
+save Vo1:p Vo2:p
+op1 dc

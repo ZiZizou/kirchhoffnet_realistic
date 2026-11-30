@@ -1,0 +1,26 @@
+// Candidate layout test: eight-finger W=40um, L=300nm NMOS/PMOS mirrors and diff pair.
+simulator lang=spectre
+include "/CMC/kits/gf22fdx/22FDX-EXT/V1.0_4.1/Models/Spectre/models/design_wrapper.lib.scs" section=tt_localmc_post
+simulatorOptions options temp=27
+parameters VDIFF=0
+Vdd (vdd 0) vsource dc=0.8
+Irn (vdd dnref) isource dc=28n
+Mdn (dnref dnref 0 0) nfet w=40u l=300n nf=16
+Mon (on dnref 0 0) nfet w=40u l=300n nf=16
+Von (on 0) vsource dc=0.4
+Irp (dpref 0) isource dc=28n
+Mdp (dpref dpref vdd vdd) pfet w=40u l=300n nf=16
+Mop (op dpref vdd vdd) pfet w=40u l=300n nf=16
+Vop (op 0) vsource dc=0.4
+Itail (tail 0) isource dc=28n
+Vgp (gp 0) vsource dc=0.4+VDIFF/2
+Vgn (gn 0) vsource dc=0.4-VDIFF/2
+Vdp (doutp 0) vsource dc=0.4
+Vdn (doutn 0) vsource dc=0.4
+Mpairp (doutp gp tail 0) nfet w=40u l=300n nf=16
+Mpairn (doutn gn tail 0) nfet w=40u l=300n nf=16
+save Von:p Vop:p Vdp:p Vdn:p
+mc1 montecarlo numruns=200 variations=mismatch seed=62033 savefamilyplots=yes {
+ op1 dc
+ dcD dc param=VDIFF start=-20m stop=20m step=0.25m
+}

@@ -1,0 +1,26 @@
+// Fixed total W=40um, ten fingers; channel-length sweep, default signoff model switches.
+simulator lang=spectre
+include "/CMC/kits/gf22fdx/22FDX-EXT/V1.0_4.1/Models/Spectre/models/design_wrapper.lib.scs" section=tt_localmc_post
+simulatorOptions options temp=27
+Vdd (vdd 0) vsource dc=0.8
+parameters ISET=28n
+Ir3 (vdd d3) isource dc=ISET
+Md3 (d3 d3 0 0) nfet w=40u l=300n nf=10
+Mo3 (o3 d3 0 0) nfet w=40u l=300n nf=10
+Vo3 (o3 0) vsource dc=0.4
+Ir6 (vdd d6) isource dc=ISET
+Md6 (d6 d6 0 0) nfet w=40u l=600n nf=10
+Mo6 (o6 d6 0 0) nfet w=40u l=600n nf=10
+Vo6 (o6 0) vsource dc=0.4
+Ir10 (vdd d10) isource dc=ISET
+Md10 (d10 d10 0 0) nfet w=40u l=1u nf=10
+Mo10 (o10 d10 0 0) nfet w=40u l=1u nf=10
+Vo10 (o10 0) vsource dc=0.4
+Ir20 (vdd d20) isource dc=ISET
+Md20 (d20 d20 0 0) nfet w=40u l=2u nf=10
+Mo20 (o20 d20 0 0) nfet w=40u l=2u nf=10
+Vo20 (o20 0) vsource dc=0.4
+save Vo3:p Vo6:p Vo10:p Vo20:p
+mc1 montecarlo numruns=200 variations=mismatch seed=62032 savefamilyplots=yes {
+ op1 dc
+}

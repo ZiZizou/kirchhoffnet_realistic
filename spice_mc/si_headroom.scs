@@ -1,0 +1,16 @@
+// DC output-voltage sweep for near-threshold LVT and weak-inversion reference.
+simulator lang=spectre
+include "/CMC/kits/gf22fdx/22FDX-EXT/V1.0_4.1/Models/Spectre/models/design_wrapper.lib.scs" section=tt_fet_post
+simulatorOptions options temp=27
+parameters VOUT=0.4
+Vdd (vdd 0) vsource dc=0.8
+Ir1 (vdd d1) isource dc=28n
+Md1 (d1 d1 0 0) lvtnfet w=200n l=1u
+Mo1 (o1 d1 0 0) lvtnfet w=200n l=1u
+Vo1 (o1 0) vsource dc=VOUT
+Irw (vdd dw) isource dc=28n
+Mdw (dw dw 0 0) nfet w=40u l=300n nf=16
+Mow (ow dw 0 0) nfet w=40u l=300n nf=16
+Vow (ow 0) vsource dc=VOUT
+save Vo1:p Vow:p Md1:oppoint Mow:oppoint
+dc1 dc param=VOUT start=0 stop=0.4 step=0.01

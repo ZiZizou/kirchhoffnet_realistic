@@ -95,3 +95,24 @@ For the candidate 40u/300n, NF=16, a separate 200-run paired-device DC sweep gav
 ### Zero-mismatch control
 
 A single nominal-section (`tt_fet_post`) operating-point run with two separate, equal 40u/300n NF=16 mirrors produced output currents of 28.35601840219905 nA and 28.3560184022098 nA. The relative difference is at numerical-roundoff scale (about 4e-13); there is no MC distribution in this nominal control, so its σ is zero to reported precision. A 200-run `variations=mismatch` experiment, not nominal MC, is required to estimate nonzero σ. The primary decks and extractor are `spice_mc/layout_*.scs` and `spice_mc/layout_extract.py`; raw simulator outputs are intentionally not committed.
+
+## Strong-inversion tail study (2026-11-30)
+
+Ran Spectre 23.1 local-mismatch Monte Carlo, `tt_localmc_post`, `numruns=200`, `variations=mismatch`, 28 nA reference, 0.4 V output, RVT plus an LVT flavor check. The wrapper's sign-off defaults are retained (including `area_mm_adj_sw=1`; no PDK coefficients are reproduced). The measured sample σ/mean uses output-mirror current; gate area is W×L per transistor. Op-point Vov is diode-connected `vgs-vth`; gm/Id is also shown because the threshold-overdrive proxy is weak close to threshold. The weak-reference run is from the same candidate sweep and is a separate 200-run sample (thus its 10.47% differs from the earlier NF16 seed's 11.64%).
+
+| Flavor, W/L (µm), NF | Area/device (µm²) | Nominal Vov (mV) | gm/Id (V⁻¹) | σ(I)/µ (200 runs) |
+|---|---:|---:|---:|---:|
+| RVT 0.2/1, NF1 | 0.20 | −116 | 30.5 | 15.19% |
+| RVT 0.5/1, NF1 | 0.50 | −143 | 32.6 | 12.80% |
+| RVT 0.5/2, NF1 | 1.00 | −121 | 31.1 | 11.93% |
+| RVT 1/1, NF1 | 1.00 | −164 | 33.5 | 13.96% |
+| RVT weak reference 40/0.3, NF16 | 12.0 | −306 | 34.4 | 10.47% |
+| LVT 0.2/0.3, NF1 | 0.060 | −24 | 32.5 | 27.32% |
+| LVT 0.1/0.3, NF1 | 0.030 | −13 | 31.1 | 35.28% |
+| LVT 0.2/1, NF1 | 0.20 | +23 | 29.3 | 16.58% |
+
+None of these reaches conventional strong inversion: even the best LVT point has gm/Id≈29 V⁻¹, consistent with weak-to-moderate inversion, and its 16.58% mismatch is worse than the weak-tail reference's 10.47%. Narrow LVT devices additionally have very large mismatch. The nominal Vov/gm/Id values are from the no-MC nominal op point in the matching deck; MC samples are used only for output-current dispersion. Flavor aliases were accepted by the supplied PDK. The sweep does not establish a useful strong-inversion solution at 28 nA; increasing W/L pushes current density lower, while narrowing enough for higher current density is limited by device geometry and degrades mismatch.
+
+A nominal DC output-voltage sweep (0–0.4 V, 10 mV steps) measured the current reaching 95% of the 0.4-V plateau at Vout=0.11 V for both the LVT 0.2/1 µm test and the RVT 40/0.3 µm NF16 reference. This is a 95%-of-plateau empirical compliance criterion, not a universal VDS,sat. The RVT 40/0.3 NF16 weak tail remains the recommended choice from this set: 12 µm²/device, σ_gm≈σ(I)/µ≈10.5%, and ≈0.11 V output compliance. The best RVT narrow/long trial is 1 µm²/device but has 11.93% spread; it does not beat the reference. Thus these runs do not demonstrate a strong-inversion tail mismatch reduction, and the enabled large-area adjustment continues to limit the area-based improvement. Schematic NF remains only a proxy for physical interdigitation/common-centroid layout.
+
+Reproducibility: `spice_mc/si_sweep.scs`, `spice_mc/si_flavor.scs`, `spice_mc/si_headroom.scs`; extraction: `spice_mc/si_extract.py`, `spice_mc/si_op_extract.py`, `spice_mc/si_headroom_extract.py`. Raw simulator output/logs are not committed.

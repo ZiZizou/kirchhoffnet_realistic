@@ -1,0 +1,32 @@
+// Strong-inversion tail mirror candidate sweep; primary wrapper switches unchanged.
+simulator lang=spectre
+include "/CMC/kits/gf22fdx/22FDX-EXT/V1.0_4.1/Models/Spectre/models/design_wrapper.lib.scs" section=tt_localmc_post
+simulatorOptions options temp=27
+Vdd (vdd 0) vsource dc=0.8
+parameters ISET=28n
+// Each independent ideal-reference 1:1 mirror; candidate W/L in um.
+Ir1 (vdd d1) isource dc=ISET
+Md1 (d1 d1 0 0) nfet w=200n l=1u
+Mo1 (o1 d1 0 0) nfet w=200n l=1u
+Vo1 (o1 0) vsource dc=0.4
+Ir2 (vdd d2) isource dc=ISET
+Md2 (d2 d2 0 0) nfet w=500n l=1u
+Mo2 (o2 d2 0 0) nfet w=500n l=1u
+Vo2 (o2 0) vsource dc=0.4
+Ir3 (vdd d3) isource dc=ISET
+Md3 (d3 d3 0 0) nfet w=500n l=2u
+Mo3 (o3 d3 0 0) nfet w=500n l=2u
+Vo3 (o3 0) vsource dc=0.4
+Ir4 (vdd d4) isource dc=ISET
+Md4 (d4 d4 0 0) nfet w=1u l=1u
+Mo4 (o4 d4 0 0) nfet w=1u l=1u
+Vo4 (o4 0) vsource dc=0.4
+// Established weak-inversion reference.
+Irw (vdd dw) isource dc=ISET
+Mdw (dw dw 0 0) nfet w=40u l=300n nf=16
+Mow (ow dw 0 0) nfet w=40u l=300n nf=16
+Vow (ow 0) vsource dc=0.4
+save Vo1:p Vo2:p Vo3:p Vo4:p Vow:p Md1:oppoint Mo1:oppoint Md2:oppoint Mo2:oppoint Md3:oppoint Mo3:oppoint Md4:oppoint Mo4:oppoint Mdw:oppoint Mow:oppoint
+mc1 montecarlo numruns=200 variations=mismatch seed=78123 savefamilyplots=yes {
+ op1 dc
+}

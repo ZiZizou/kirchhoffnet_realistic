@@ -45,8 +45,8 @@ def evaluate(checkpoint, dies=20, sigma_scales=(.5,1.,2.), leak_sigma=0., split=
 
 
 def main():
-    p=argparse.ArgumentParser(); p.add_argument('--checkpoint',required=True); p.add_argument('--dies',type=int,default=20); p.add_argument('--sigma-scale',type=float,nargs='+',default=[.5,1.,2.]); p.add_argument('--leak-sigma',type=float,default=0.); p.add_argument('--split',choices=['val','test'],default='val'); p.add_argument('--threads',type=int,default=1); p.add_argument('--max-iter',type=int,default=100); p.add_argument('--tol',type=float,default=1e-5); p.add_argument('--json', '--json-output',dest='json_path')
-    a=p.parse_args(); result=evaluate(a.checkpoint,a.dies,a.sigma_scale,a.leak_sigma,a.split,a.threads,a.max_iter,a.tol); text=json.dumps(result,indent=2); print(text)
+    p=argparse.ArgumentParser(); p.add_argument('--checkpoint',required=True); p.add_argument('--dies',type=int,default=20); p.add_argument('--sigma-scale',nargs='+',default=['0.5,1,2']); p.add_argument('--leak-sigma',type=float,default=0.); p.add_argument('--split',choices=['val','test'],default='val'); p.add_argument('--threads',type=int,default=1); p.add_argument('--max-iter',type=int,default=100); p.add_argument('--tol',type=float,default=1e-5); p.add_argument('--json', '--json-output',dest='json_path')
+    a=p.parse_args(); scales=[float(v) for token in a.sigma_scale for v in token.split(',') if v]; result=evaluate(a.checkpoint,a.dies,scales,a.leak_sigma,a.split,a.threads,a.max_iter,a.tol); text=json.dumps(result,indent=2); print(text)
     if a.json_path:
         with open(a.json_path,'w') as f:f.write(text+'\n')
 if __name__=='__main__': main()

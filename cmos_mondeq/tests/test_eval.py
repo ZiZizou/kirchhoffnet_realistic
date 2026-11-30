@@ -12,7 +12,7 @@ def tiny():
 
 
 def test_batched_anderson_matches_individual():
-    m=tiny(); m.u.weight.data.zero_(); m.u.bias.data.zero_(); x=torch.randn(6,2)*.1; L=float((m.gamma.max()+torch.linalg.matrix_norm(m.matrix(),2)*(1+m.alpha)).detach()); beta=1/L
+    m=tiny(); m.a.data.zero_(); m.s.data.zero_(); m.margin=float(m.gamma[0]); m.u.weight.data.zero_(); m.u.bias.data.zero_(); m.bias.data.fill_(.1); x=torch.randn(6,2)*.1; L=float((m.gamma.max()+torch.linalg.matrix_norm(m.matrix(),2)*(1+m.alpha)).detach()); beta=1/L
     vb,ib=_anderson(m,x,beta,1e-6,500)
     for i in range(len(x)):
         vi,ii=_anderson(m,x[i:i+1],beta,1e-6,500)

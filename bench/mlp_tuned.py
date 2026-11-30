@@ -44,10 +44,15 @@ def run(name, widths, lr, batch, activation, seed):
 
 def main():
     torch.set_num_threads(1); torch.set_num_interop_threads(1)
-    path=ROOT/'results'/'mlp_tuned.json'
-    results=json.loads(path.read_text()).get('runs',[]) if path.exists() else []
+    only=os.environ.get('MLP_ONLY')  # lead: run one dataset per process, separate JSON
+    path=ROOT/'results'/(f'mlp_tuned_{only}.json' if only else 'mlp_tuned.json')
+    seed_path=ROOT/'results'/'mlp_tuned.json'
+    src=path if path.exists() else seed_path
+    results=json.loads(src.read_text()).get('runs',[]) if src.exists() else []
+    if only: results=[r for r in results if r['dataset']==only]
     done={(r['dataset'],r['lr'],r['batch_size'],r['activation'],r['seed']) for r in results}
     for name,(target,_) in CONFIGS.items():
+        if only and name!=only: continue
         data=load('friedman2' if name=='friedman2_small' else name)
         widths=widths_for(name,data['X_train'].shape[1],target)
         candidates=[]

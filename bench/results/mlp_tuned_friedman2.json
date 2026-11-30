@@ -1,0 +1,232 @@
+{
+  "settings": {
+    "epochs": 400,
+    "weight_decay": 0.0001,
+    "scheduler": "cosine",
+    "loss": "Huber(delta=1)",
+    "grid": [
+      [
+        0.003,
+        256,
+        "tanh"
+      ],
+      [
+        0.003,
+        256,
+        "silu"
+      ],
+      [
+        0.003,
+        512,
+        "tanh"
+      ],
+      [
+        0.003,
+        512,
+        "silu"
+      ],
+      [
+        0.01,
+        256,
+        "tanh"
+      ],
+      [
+        0.01,
+        256,
+        "silu"
+      ],
+      [
+        0.01,
+        512,
+        "tanh"
+      ],
+      [
+        0.01,
+        512,
+        "silu"
+      ]
+    ]
+  },
+  "runs": [
+    {
+      "dataset": "friedman2",
+      "params": 6763,
+      "widths": [
+        45,
+        45,
+        45,
+        51
+      ],
+      "lr": 0.003,
+      "batch_size": 256,
+      "activation": "tanh",
+      "seed": 0,
+      "val_rmse_normalized": 0.0014875581255182624,
+      "val_rmse_raw": 0.5627211332321167,
+      "test_rmse_normalized": 0.0017413734458386898,
+      "test_rmse_raw": 0.6587355136871338
+    },
+    {
+      "dataset": "friedman2",
+      "params": 6763,
+      "widths": [
+        45,
+        45,
+        45,
+        51
+      ],
+      "lr": 0.003,
+      "batch_size": 256,
+      "activation": "silu",
+      "seed": 0,
+      "val_rmse_normalized": 0.0020617509726434946,
+      "val_rmse_raw": 0.7799293994903564,
+      "test_rmse_normalized": 0.0022240153048187494,
+      "test_rmse_raw": 0.8413112759590149
+    },
+    {
+      "dataset": "friedman2",
+      "params": 6763,
+      "widths": [
+        45,
+        45,
+        45,
+        51
+      ],
+      "lr": 0.003,
+      "batch_size": 512,
+      "activation": "tanh",
+      "seed": 0,
+      "val_rmse_normalized": 0.0027181042823940516,
+      "val_rmse_raw": 1.0282182693481445,
+      "test_rmse_normalized": 0.003088221652433276,
+      "test_rmse_raw": 1.168227195739746
+    },
+    {
+      "dataset": "friedman2",
+      "params": 6763,
+      "widths": [
+        45,
+        45,
+        45,
+        51
+      ],
+      "lr": 0.003,
+      "batch_size": 512,
+      "activation": "silu",
+      "seed": 0,
+      "val_rmse_normalized": 0.003413963131606579,
+      "val_rmse_raw": 1.2914507389068604,
+      "test_rmse_normalized": 0.003831909503787756,
+      "test_rmse_raw": 1.4495534896850586
+    },
+    {
+      "dataset": "friedman2",
+      "params": 6763,
+      "widths": [
+        45,
+        45,
+        45,
+        51
+      ],
+      "lr": 0.01,
+      "batch_size": 256,
+      "activation": "tanh",
+      "seed": 0,
+      "val_rmse_normalized": 0.0012988208327442408,
+      "val_rmse_raw": 0.49132391810417175,
+      "test_rmse_normalized": 0.0014245558995753527,
+      "test_rmse_raw": 0.5388885736465454
+    },
+    {
+      "dataset": "friedman2",
+      "params": 6763,
+      "widths": [
+        45,
+        45,
+        45,
+        51
+      ],
+      "lr": 0.01,
+      "batch_size": 256,
+      "activation": "silu",
+      "seed": 0,
+      "val_rmse_normalized": 0.0013538413913920522,
+      "val_rmse_raw": 0.5121376514434814,
+      "test_rmse_normalized": 0.0015102061443030834,
+      "test_rmse_raw": 0.5712881684303284
+    },
+    {
+      "dataset": "friedman2",
+      "params": 6763,
+      "widths": [
+        45,
+        45,
+        45,
+        51
+      ],
+      "lr": 0.01,
+      "batch_size": 512,
+      "activation": "tanh",
+      "seed": 0,
+      "val_rmse_normalized": 0.001498652738519013,
+      "val_rmse_raw": 0.5669175386428833,
+      "test_rmse_normalized": 0.0017093683127313852,
+      "test_rmse_raw": 0.6466284394264221
+    },
+    {
+      "dataset": "friedman2",
+      "params": 6763,
+      "widths": [
+        45,
+        45,
+        45,
+        51
+      ],
+      "lr": 0.01,
+      "batch_size": 512,
+      "activation": "silu",
+      "seed": 0,
+      "val_rmse_normalized": 0.0020248587243258953,
+      "val_rmse_raw": 0.7659734487533569,
+      "test_rmse_normalized": 0.002177922520786524,
+      "test_rmse_raw": 0.8238753080368042
+    },
+    {
+      "dataset": "friedman2",
+      "params": 6763,
+      "widths": [
+        45,
+        45,
+        45,
+        51
+      ],
+      "lr": 0.01,
+      "batch_size": 256,
+      "activation": "tanh",
+      "seed": 1,
+      "val_rmse_normalized": 0.0012193780858069658,
+      "val_rmse_raw": 0.4612728953361511,
+      "test_rmse_normalized": 0.001375288236886263,
+      "test_rmse_raw": 0.5202507972717285
+    },
+    {
+      "dataset": "friedman2",
+      "params": 6763,
+      "widths": [
+        45,
+        45,
+        45,
+        51
+      ],
+      "lr": 0.01,
+      "batch_size": 256,
+      "activation": "tanh",
+      "seed": 2,
+      "val_rmse_normalized": 0.001143791014328599,
+      "val_rmse_raw": 0.4326791763305664,
+      "test_rmse_normalized": 0.0012603637296706438,
+      "test_rmse_raw": 0.47677645087242126
+    }
+  ]
+}

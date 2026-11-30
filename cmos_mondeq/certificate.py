@@ -12,8 +12,16 @@ def certificate(model, u=None, x=None, mismatch_samples=0, compliance_rho=0.):
         W = model.matrix(); gamma = model.gamma
         M = torch.diag(gamma) - model.s_max * (W + W.T) / 2
         structural = float(torch.linalg.eigvalsh((M + M.T) / 2).min())
-        nominal_raw = torch.diag(torch.nn.functional.softplus(model.gamma_raw) + 1e-5) - model.a.T @ model.a + model.s - model.s.T
-        W_nom = nominal_raw / model.s_max
+        # Nominal (unquantized, mismatch-free) crossbar from the model's own
+        # parameterization, so low-rank/skew-factor variants are handled and the
+        # -mI term is included (lead fix: the hand-rebuilt formula omitted both).
+        _q, _d, _l = model.quantize_w, model._die, model._leak_die
+        try:
+            model.quantize_w = False
+            model._die = _d.new_empty(0); model._leak_die = _l.new_empty(0)
+            W_nom = model.matrix()
+        finally:
+            model.quantize_w, model._die, model._leak_die = _q, _d, _l
         delta = W - W_nom
         qerr = float(torch.linalg.matrix_norm(delta, 2))
         # Isolate quantization from a currently applied mismatch die.

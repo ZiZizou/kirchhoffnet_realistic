@@ -26,7 +26,7 @@ def main():
  if a.target_params:
   def count_for(n):
    r=n if a.rank is None else min(int(a.rank),n)
-   return n + (r*n)*(3 if a.rank is not None else 2) + n*d+n + (n*(2 if a.readout=='uz' else 1))*out+out + (d*out if a.skip else 0)
+   return 2*n + (r*n)*(3 if a.rank is not None else 2) + n*d+n + (n*(2 if a.readout=='uz' else 1))*out+out + (d*out if a.skip else 0)
   _,a.hidden,budget_count=min((abs(count_for(n)-a.target_params),n,count_for(n)) for n in range(1,2049))
   if abs(budget_count-a.target_params)>0.02*a.target_params: raise ValueError(f'No architecture at requested rank/readout/skip is within 2% of budget: nearest={budget_count}, target={a.target_params}')
  model=CMOSMonDEQ(d,a.hidden,out,margin=a.margin,gamma0=a.gamma0,alpha=a.alpha,input_scale=a.input_scale,low_rank=a.rank,readout=a.readout,skip=a.skip,quantize_w=a.quantize,mismatch_sigma=a.mismatch_sigma,output_compliance=a.compliance); opt=torch.optim.AdamW(model.parameters(),lr=a.lr,weight_decay=a.wd); sched=torch.optim.lr_scheduler.CosineAnnealingLR(opt,a.epochs); print(json.dumps({'parameter_count':parameter_count(model),'target_params':a.target_params,'hidden':a.hidden,'rank':a.rank,'readout':a.readout,'skip':a.skip,'dataset_fallback':fallback,'thread_count':a.threads}))

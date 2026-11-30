@@ -1,0 +1,73 @@
+{
+  "checkpoint": "runs/f2_sweep/lr1e-2_m0.02_u_skipon.pt",
+  "samples": 4000,
+  "L": 2.0600271224975586,
+  "solvers": {
+    "Anderson-Euler beta=0.48543": {
+      "stats": {
+        "mean": 74.96325,
+        "p95": 95.0,
+        "max": 100.0,
+        "cap_hits": 77
+      },
+      "diverged": false,
+      "max_abs_u_err": 0.0005084509029984474
+    },
+    "Anderson-Euler beta=0.97086": {
+      "stats": {
+        "mean": 53.50875,
+        "p95": 67.0,
+        "max": 86.0,
+        "cap_hits": 0
+      },
+      "diverged": false,
+      "max_abs_u_err": 0.00021064281463623047
+    },
+    "Anderson-Euler beta=1": {
+      "stats": {
+        "mean": 52.849,
+        "p95": 66.0,
+        "max": 88.0,
+        "cap_hits": 0
+      },
+      "diverged": false,
+      "max_abs_u_err": 0.00020515918731689453
+    },
+    "Newton": {
+      "stats": {
+        "mean": 9.0,
+        "p95": 9.0,
+        "max": 9.0,
+        "cap_hits": 0
+      },
+      "max_abs_u_err": 0.0
+    },
+    "DR eta=2.7016": {
+      "stats": {
+        "mean": 34.363,
+        "p95": 46.0,
+        "max": 51.0,
+        "cap_hits": 0
+      },
+      "max_abs_u_err": 0.00019359588623046875
+    },
+    "Anderson-DR": {
+      "stats": {
+        "mean": 17.37275,
+        "p95": 21.0,
+        "max": 25.0,
+        "cap_hits": 0
+      },
+      "max_abs_u_err": 0.00016176700592041016
+    },
+    "PR eta=2.7016": {
+      "stats": {
+        "mean": 20.839,
+        "p95": 27.0,
+        "max": 34.0,
+        "cap_hits": 0
+      },
+      "max_abs_u_err": 0.00018262863159179688
+    }
+  }
+}

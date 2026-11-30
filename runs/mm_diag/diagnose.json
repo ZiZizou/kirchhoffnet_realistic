@@ -1,0 +1,96 @@
+{
+  "0.02": {
+    "nominal_raw": 0.9802363514900208,
+    "all_W": {
+      "mean": 33.9525146484375,
+      "worst": 64.90104675292969,
+      "newton_caps": 0
+    },
+    "diag_W": {
+      "mean": 12.605116844177246,
+      "worst": 21.43500518798828,
+      "newton_caps": 0
+    },
+    "offdiag_W": {
+      "mean": 34.71928024291992,
+      "worst": 52.6739387512207,
+      "newton_caps": 0
+    },
+    "leak": {
+      "mean": 31.177448272705078,
+      "worst": 49.14902877807617,
+      "newton_caps": 0
+    },
+    "U": {
+      "mean": 41.805484771728516,
+      "worst": 84.02169799804688,
+      "newton_caps": 0
+    },
+    "readout": {
+      "mean": 24.666881561279297,
+      "worst": 43.05998611450195,
+      "newton_caps": 0
+    },
+    "all_W+leak+U+readout": {
+      "mean": 54.928062438964844,
+      "worst": 104.55340576171875,
+      "newton_caps": 0
+    },
+    "W_diag_mean": 0.25099146366119385,
+    "W_offdiag_absmean": 0.12283351272344589,
+    "gamma_mean": 0.48167911171913147,
+    "net_self_damping_mean(gamma - W_ii*sigma_prime)": 0.3134536147117615,
+    "Jinv_2norm_median": 7.419645309448242,
+    "Jinv_2norm_max": 11.773077964782715,
+    "W_2norm": 1.5016071796417236,
+    "U_absmax": 0.6546533703804016,
+    "readout_absmax": 0.37028971314430237
+  },
+  "0.2": {
+    "nominal_raw": 1.5498450994491577,
+    "all_W": {
+      "mean": 36.53144836425781,
+      "worst": 55.45662307739258,
+      "newton_caps": 0
+    },
+    "diag_W": {
+      "mean": 3.6068501472473145,
+      "worst": 6.076623916625977,
+      "newton_caps": 0
+    },
+    "offdiag_W": {
+      "mean": 36.43959045410156,
+      "worst": 57.2249755859375,
+      "newton_caps": 0
+    },
+    "leak": {
+      "mean": 27.25765037536621,
+      "worst": 45.879913330078125,
+      "newton_caps": 0
+    },
+    "U": {
+      "mean": 42.98025131225586,
+      "worst": 87.4303970336914,
+      "newton_caps": 0
+    },
+    "readout": {
+      "mean": 25.10371971130371,
+      "worst": 50.04365539550781,
+      "newton_caps": 0
+    },
+    "all_W+leak+U+readout": {
+      "mean": 65.10750579833984,
+      "worst": 118.41069793701172,
+      "newton_caps": 0
+    },
+    "W_diag_mean": 0.048008423298597336,
+    "W_offdiag_absmean": 0.13350838422775269,
+    "gamma_mean": 0.46257591247558594,
+    "net_self_damping_mean(gamma - W_ii*sigma_prime)": 0.43615785241127014,
+    "Jinv_2norm_median": 4.309011459350586,
+    "Jinv_2norm_max": 5.714846134185791,
+    "W_2norm": 2.1247305870056152,
+    "U_absmax": 0.6977869868278503,
+    "readout_absmax": 0.3987468481063843
+  }
+}

@@ -29,6 +29,7 @@ catboost_info/
 !docs/logs/*.log
 
 # ---- secrets / personal ----
+.env
 auth_token.txt
 kirchhofftoken.txt
 *token*

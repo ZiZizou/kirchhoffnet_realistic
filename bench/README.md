@@ -45,3 +45,73 @@ All models use seed 0, 400 epochs, tanh, AdamW (weight decay 1e-4), cosine LR, a
 | Aware small (1,069) | 0.20 | weights+biases | 92.257 ± 37.680 / 165.130 | +483.2% |
 
 The weight-noise-aware training draws a fresh σ=0.10 lognormal perturbation for every parameter on each training batch. It substantially reduces relative degradation at σ=0.10 compared with the ordinary small MLP, although its nominal fit is worse. Machine-readable per-die results and exact settings: `results/mlp_mismatch.json`; training script: `mlp_mismatch.py`. Checkpoints `results/ckpt_*.pt` are intentionally not tracked.
+
+
+## Equilibrium benchmarks (`lms_eq`, `lasso`, `heat1d`)
+
+Freeze all three with `python -m bench.freeze_equilibrium` (run from the repo root). Each generator also has its own `--freeze` flag. Each writes `data/<name>.npz` and merges its entry into `data/manifest.json`, keeping the three original datasets. `datasets.load(name)` returns the same contract as before: float32 tensors `X_*`, `y_*` (normalized with one global scalar mean/std from the training split) and `stats`. `rmse_raw` is unchanged. The `.npz` files are gitignored. Determinism is checked on `array_sha256` (the bytes of each float32 array), because the zip container in `.npz` carries timestamps. The test suite regenerates every split and compares it to the manifest.
+
+Test-set seed is 2027 for all three benchmarks. Other split seeds are listed in each manifest entry under `params.seeds`.
+
+### 1. `lms_eq`: streaming LMS/Wiener equalizer (`streaming_equalizer.py`)
+
+- Chain: BPSK symbols, then a causal ISI channel `h = [0.3, 1.0, 0.45, -0.2, 0.1]` normalized to unit energy, then a memoryless `u + 0.2·tanh(u)` nonlinearity, then AWGN at 20 dB SNR (noise power set from each split's nonlinear output power).
+- Channel zeros: the channel has at least one zero outside the unit circle (non-minimum phase). The manifest records the count.
+- Discrete input: `x_t = (r_t, ..., r_{t-8})`, so `d = 9` (configurable 5 to 16). Target: `s_{t-4}` (the middle of the window). Splits: 16k train, 4k val, 8k test.
+- Continuous-time export: `make_stream(T, oversample, seed, symbol_rate=1.0, d=9)` returns `t`, `r` (raised-cosine pulse, roll-off 0.3, span ±6 symbols, Nyquist so r(k) equals the clean symbol before noise), `x` (N×d symbol-spaced taps) and `target` (held symbol), plus `dt`.
+- Baselines (test split):
+
+| Method | Test MSE | Test SER |
+|---|---:|---:|
+| Unequalized (sign of r at target delay) | n/a | 0.4585 |
+| Wiener (closed-form MMSE from sample autocorrelation) | 0.1302 | 0.00488 |
+| LMS (one pass from w=0, μ=0.01) | 0.1309 | 0.00488 |
+
+### 2. `lasso` and `lasso_dyn` (`lasso.py`)
+
+- Dictionary: `A ∈ R^{16×32}`, i.i.d. Gaussian entries (seed 0), unit-norm columns.
+- Ground truth: 3 or 4 nonzeros per code, amplitudes U(0.5, 1.5) with random sign. Measurements `x = A z + N(0, 0.02²)`.
+- Target: `z_λ(x)` with λ = 0.1, computed by FISTA in float64 for 5000 iterations from zero. The KKT residual is checked during `build()` and must be below 1e-6. Measured max KKT residual is about 1e-8.
+- Input: `d = 16`. Output: `k = 32`, normalized with one global scalar mean/std (`y_mean`, `y_std`). The raw codes are also stored in `A`.
+- Splits: 16k train, 4k val, 8k test. The LASSO baselines are `ista(x, A, lam, K)` and `fista(x, A, lam, K)` (batched torch, step 1/‖A‖²), started from zero.
+- `make_dynamic_stream(T, dt, seed, drift_rate)`: atoms p and q rotate with slow amplitude modulation, atom r fades in and out, plus measurement noise. Returns `t`, `x`, `z_star` (exact LASSO code per sample) and `z_true`.
+- Baselines (test RMSE vs exact z_λ, raw units; normalized values are in the manifest):
+
+| K | ISTA | FISTA |
+|---:|---:|---:|
+| 5 | 0.1919 | 0.1812 |
+| 10 | 0.1658 | 0.1301 |
+| 20 | 0.1303 | 0.0546 |
+| 50 | 0.0719 | 0.00828 |
+| 100 | 0.0362 | 0.00180 |
+
+### 3. `heat1d` (`heat1d.py`)
+
+- PDE: `−(κ(s) u′)′ + 10·u³ = f(s)` on (0,1), `u(0)=u(1)=0`. κ is positive, so the operator is monotone and the solution is unique.
+- Input `x ∈ R^8`: `a ∈ R^3` gives `log κ = Σ a_m sin(mπs)`, and `b ∈ R^5` gives `f = Σ b_m sin(mπs)`.
+- Target `y ∈ R^16`: `u` at `s = p/17`, `p = 1..16`.
+- Solver: second-order finite differences on 272 cells (271 unknowns), damped Newton with banded solves.
+- ID splits: `a ~ U(-1,1)`, `b ~ U(-4,4)`, with 8k train, 2k val, 4k test.
+- OOD test (`X_test_ood`, `y_test_ood` in the same npz): `a ~ U(-2.5,2.5)`, `b ~ U(-8,8)`, 4k samples.
+- Stopping rule: relative residual `max|R| / scale ≤ 1e-10`, where `scale = max(1, max|κ·Δu|/h², max|f|)`. The first version used an absolute 1e-10 and failed on one OOD sample. The float64 floor for κ up to e^24 sits above that absolute value.
+- Conditioning (2-norm condition number of the dense linearized operator `K + 30·diag(u²)` at the solution):
+
+| Split | Median | 95th pct | Max |
+|---|---:|---:|---:|
+| ID test | 6.56e4 | 1.50e5 | 2.74e5 |
+| OOD test | 2.16e5 | 1.80e6 | 6.74e6 |
+
+The OOD split is about 3 times worse at the median, and about 25 times worse at the max.
+
+### Tests
+
+`bench/test_equilibrium_benchmarks.py` contains 17 tests. All pass (`python -m pytest bench/test_equilibrium_benchmarks.py -q`, 104 s). They cover:
+
+- regeneration matches stored hashes for each benchmark, and the stored `.npz` file hashes match the manifest
+- shapes and the loader contract, with legacy datasets still loading
+- the LASSO KKT check, and FISTA error falling with K
+- heat residuals for ID and OOD samples, and conditioning recorded in the manifest
+- Wiener beating the unequalized decision and LMS
+- stream functions running, with finite and bounded differences
+
+The `rmse_raw` round-trip test is weak: it only checks that a value is zero when prediction equals truth.

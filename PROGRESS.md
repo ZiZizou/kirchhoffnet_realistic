@@ -520,3 +520,159 @@ The pair gm spread is near zero in this setup because the pair is driven by an i
 ---
 
 **Reporting rule:** a result is only “final” when its referenced log or JSON contains the completed evaluation, its checkpoint/run identity is unambiguous, and the stated metric/split is clear. The current project is a promising feasibility spike with substantial unfinished robustness work—not a completed hardware demonstration.
+
+
+---
+
+## 11. ICML pivot (Dec 2026): thesis and 3-pillar plan
+
+**Snapshot date: 1 December 2026.** This section is **appended** to the master
+record above (which stands as written through commit `9f5c3ef`); it does not
+rewrite any earlier claim. It records the pivot decided after the prior-art
+audit and the strategy review, and the evidence base that the pivot rests on.
+
+Working title (unchanged from `Paper/outline.md` and
+`docs/research/icml_strategy_and_moonshots.md`): *Certified Computation in
+Disordered Equilibrium Networks: Random-Matrix Yield Bounds, Width-vs-Precision
+Scaling, and Real-Time CMOS Realization*. Deadlines: abstract ~14 Jan, full
+paper ~22 Jan.
+
+### 11.1 Thesis: three claims
+
+**Claim 1 — yield can be certified probabilistically and optimized
+differentiably.** In a monotonically parameterized equilibrium network whose
+devices carry *random, static, multiplicative* mismatch, the fraction of dies
+that keep a unique, stable equilibrium can be lower-bounded
+non-asymptotically with structured random matrix theory (matrix Bernstein /
+Bandeira–van Handel on `ΔW = W ⊙ E`), giving
+`P_die( λ_min(D_l̃ − ½(W̃ + W̃ᵀ)) > 0 ) ≥ 1 − δ` in terms of the row/column
+ℓ₂ norms of `W`, the diagonal leak, and `σ`. That bound is then converted into
+a *differentiable* training penalty that regularizes the high-leverage weights
+instead of imposing a blunt uniform margin. The contrast case is explicit:
+Li, Leong & Chaffey (2026) prove the worst-case spectral condition
+`‖ΔW‖₂ < m` for *digital quantization of `W` only*; the new claim covers
+random static multiplicative disorder across *every* circuit block (`W`, leak,
+`U`, readout, skip) at `σ_gm ≈ 11.6 %` and dominates the uniform-margin
+monDEQ on the accuracy–yield Pareto frontier.
+
+**Claim 2 — width beats precision, with a per-die readout.** Once stability is
+certified, static disorder *warps* the equilibrium feature map rather than
+destroying it: refitting only the 26 linear readout weights per die recovers
+about 85–90 % of the mismatch error (72.6 → 10.0 mean raw RMSE; 7.9 with the
+mismatch-aware checkpoint; 51.6 → 7.9 there too). So internal weights can be
+left completely untrimmed at `σ ≈ 11.6–20 %`, and precision can be bought
+with *width* (a cheap `n²` crossbar) instead of with per-OTA trim DACs (an
+expensive `2^k` unit cells per OTA). The quantity that has to be measured is
+therefore the width-vs-precision Pareto frontier at matched power/area, not a
+better trim.
+
+**Claim 3 — continuous-time tracking turns the margin into bandwidth.** A
+digital DEQ re-solves `z*(x_t)` from scratch for every sample (20–50
+iterations). An analog equilibrium circuit does not have to: under global
+contraction with monotonicity margin `μ > 0` on a realized die it never resets
+and tracks the moving equilibrium, with the closed-form bound
+`‖z(t) − z*(x(t))‖ ≤ (L/μ)·sup_t‖ẋ(t)‖` plus exponential decay. The margin is
+therefore not a stability hyper-parameter but the *physical tracking
+bandwidth* of the learned analog solver, giving one unified
+bandwidth–accuracy–yield–power trade-off, demonstrated on a streaming
+equalizer and dynamic sparse recovery with GF22FDX-grounded mismatch and
+converter-inclusive end-to-end energy.
+
+Together these make a claim that a circuits/CAD audience alone would not find
+incremental: the hardware is the *instance*, the mathematics (RMT yield,
+contraction tracking, width-vs-precision scaling) stands on its own and
+generalizes to any multiplicatively disordered monotone network.
+
+### 11.2 Provenance: the seven commits behind the current evidence base
+
+All seven are on branch `cmos-mondeq` above `9f5c3ef`; numbers below are
+quoted from the files those commits added, not re-derived.
+
+| Commit | What it added | Key numbers (source) |
+|---|---|---|
+| `1703d91` | `why_mismatch_hurts.md` §4–6: component ablation on the mismatch-aware model, per-die readout recalibration, and the gm/Id bias sweep; plus `runs/mm_diag/readout_recal.py`, `runs/mm_diag/diagnose_ck.py`, `spice_mc/inv_sweep.scs`, `spice_mc/inv_extract.py` | Ablation at 11.6 % (10 dies): mismatch-aware model trained on `W` only gives `W` 11.1, `W` diagonal 6.1, `W` off-diagonal 11.1, leak 23.2, `U` 51.3, readout 26.4, everything 64.8; nominal-trained 34.0 / 12.6 / 34.7 / 31.2 / 41.8 / 24.7 / 54.9. Per-die readout refit on 256 calibration samples: mismatch-aware m = 0.25 51.6 mean / 91.5 worst → **7.9 / 10.8**; nominal m = 0.02 72.6 / 168 → **10.0 / 19.8**. gm/Id sweep: 28 nA → 33.9 V⁻¹, σ 11.9 %; 280 nA → 30.4, 12.0 %; 2.8 µA → 19.1, 6.9 %; 14 µA → 11.0, 3.7 %; implied `σ(ΔVth) ≈ 3.5 mV`; energy per inference `∝ C/(gm/Id)` rises only ≈ 3× |
+| `5b5349f` | `why_mismatch_hurts.md` §8: per-OTA trim residual model and the trim × readout-refit results; `runs/f2_rerun/u_lr01_seed0_recal_s{0.0032,0.0063,0.0126}.json` | Trim range `R = ±35 %` (≈ 3σ of 11.6 %): 4-bit → step 4.4 %, residual σ 1.26 %; 5-bit → 2.2 %, 0.63 %; 6-bit → 1.1 %, 0.32 %. No-trim 72.6 / 168 → +refit 10.0 / 19.8; 4-bit 7.79 / 15.3 → **1.25 / 1.63**; 5-bit 3.94 / 7.59 → **0.84 / 0.97**; 6-bit 2.08 / 3.88 → 0.71 / 0.74 |
+| `4d397ad` | `docs/icml_mondeq/power_budget.md`, `runs/power/power_budget.py`, `runs/power/power_budget.json`: the first-order OTA-C power ↔ mismatch ↔ speed budget | `N_OTA(F2, n = 21, d = 4) = 571` = 441 `W` + 84 `U` + 21 leak + 21 readout + 4 skip; at 2 mW / 50 fF: 1.751 µA per OTA, gm/Id 21.40 V⁻¹, `σ_gm` 7.69 %, settle 0.0333 µs, 0.0667 nJ per inference, 29.99 M inferences/s; at 0.2 mW `σ_gm` 11.09 %, at 20 µW 12.07 % (weak-inversion hold). F1 (n = 57, d = 10) 3943 OTAs, `σ_gm` 10.89 %; smooth2d (n = 62, d = 2) 4094 OTAs, 10.91 %. Conclusion: moderate inversion is **not** reached at 2 mW for these sizes |
+| `02eb6ec` | `docs/icml_mondeq/calibration_ladder.md` (first version) and `runs/calib/calibration_ladder.py`: the per-die calibration-ladder protocol and its measured L0/L1 baseline | `n = 21`, `d = 4` → component count `n²+nd+n+n+d = 571` (not the approximate 570); L1 fits `n + 1 + d = 26` output coefficients per die. At `σ = 0.116`: nominal-trained L0 72.60 mean / 168.47 worst → L1 **9.96 / 19.81**; mismatch-aware (m = 0.25) 51.58 / 91.45 → **7.91 / 10.76**. Nominal test RMSEs 0.612 and 6.276. Conclusion: **no** minimal-code scheme meeting < 2 or < 1.27 is established; L2–L4 Pareto tables remain unmeasured |
+| `509a3cf` | `docs/icml_mondeq/calibration_ladder.md` (updated with the measured sweeps) and `runs/calib/{nominal,aware}_w{069,116}.json`, `runs/calib/smoke.json` | Four full 10-die jobs at 256 calibration samples completed; `σ = 0.069` rows: nominal L0 42.46 / 91.76 → L1 5.92 / 10.82; mismatch-aware 30.83 / 55.50 → 5.94 / 7.33. Smoke test (`N_cal = 16`, one die, nominal-trained, `σ = .116`): L0 60.868, L1 52.354. Scope statement: measured L0/L1 only; no claims for L2–L4 |
+| `3c21af0` | All-component mismatch in the code path: `cmos_mondeq/model.py`, `cmos_mondeq/eval_mismatch.py`, `cmos_mondeq/train.py`, and the new `cmos_mondeq/tests/test_all_component_mismatch.py` — i.e. mismatch is now applied to `W`, leak, `U`, readout and skip instead of `W` alone | Makes the §4 ablation and the §5 refit numbers above *all-component* rather than `W`-only: "everything" mismatched gives 54.9 raw RMSE (nominal-trained) and 64.8 (mismatch-aware `W`-trained); with a per-die readout refit, 10.0 / 19.8 and 7.9 / 10.8 at `σ = 11.6 %` |
+| `8b1a2cd` | `docs/research/prior_art.md` and `docs/research/icml_strategy_and_moonshots.md`: the prior-art audit, the positioning matrix, and the three-pillar plan that this section records | Explicit *not new*: the z-space margin condition is a special case of Lyapunov diagonal stability (Forti & Tesi 1995; Kaszkurewicz & Bhaya 2000) plus monDEQ parameterization (Winston & Kolter 2020); "analog circuits solve equilibria for free" is established (Rozell 2008; Kendall 2020; Dillavou 2022/2024; Chaffey 2025 RTGD); "margin buffers weight perturbations" is known for bounded digital quantization (Li, Leong & Chaffey 2026, arXiv:2603.10562). Explicitly *open*: structured-RMT yield certificates + differentiable yield training; width-vs-precision scaling in disordered equilibrium networks; continuous-time streaming tracking DEQs with `margin = bandwidth` and converter-inclusive energy |
+
+For completeness, the commit immediately below this group — `e7be787`, "margin
+0.25 keeps certificate on 20/20 dies at sigma_gm = 11.6 %" — is already
+recorded in §8 above and is the operating point the energy model adopts
+(`MARGIN_DEFAULT = 0.25`).
+
+### 11.3 Decisions made today (1 December 2026)
+
+1. **Third benchmark = the 1D steady-state nonlinear heat equation.** The
+   candidate in `Paper/outline.md` §6 was "nonlinear ODE equilibrium *or* 1D
+   steady-state heat equation"; the heat equation is chosen because it is
+   equilibrium-native by construction (a static boundary-value problem, so the
+   circuit settles to the right answer without any time integration), it gives
+   a clean multi-start uniqueness check against the certificate, and it is
+   genuinely out-of-distribution relative to the two streaming tasks. Working
+   widths: `d = 8` inputs, `n_out = 16` readout fields (placeholders until the
+   discretization is frozen).
+2. **The LMS/Wiener benchmark is version (b): analog sample stream → equalized
+   symbol only.** The chip receives an analog sample stream and produces the
+   equalized symbol; there is no on-chip downstream symbol-decision stage and
+   no digital input path. This is the *analog-in* case, so the input DAC is
+   not instantiated and the converter-inclusive energy accounting differs
+   structurally from the other benchmarks (`analog_in=True` in
+   `runs/power/energy_model.py`; `d = 9` is a placeholder pending the filter
+   order).
+3. **`Paper/` stays untracked.** `Paper/` is already in `.gitignore` (line 42)
+   and `git ls-files Paper/` is empty; the paper draft is scratch space and
+   must not enter the repository record. The repository's own record of the
+   paper remains `docs/` + `PROGRESS.md`.
+4. **Compute: ssr0 CPU first, Kaggle for overflow.** Training and sweeps run on
+   this host; the private Kaggle kernel
+   `awekill/hr-knet-friedman2-device-mismatch` (with the private dataset
+   `awekill/kirchhoffnet-hw-refactor-code`) is used only when a run exceeds
+   the local CPU budget, and remains the HR-KNet baseline path.
+5. **Spectre is frozen at the existing GF22FDX numbers.** No new Spectre runs
+   in the ICML push. The mismatch numbers quoted in the paper are the ones
+   already measured: `σ_gm ≈ 11.6 %` for the interdigitated multi-finger
+   weak-inversion tail (40 µm / 300 nm, nf = 16, 40 µA/300 nA reference,
+   0.8 V, 27 °C, 200 mismatch runs per case, GF22FDX RVT/TT), gm/Id 33.9 V⁻¹
+   at 28 nA, and `σ(ΔVth) ≈ 3.5 mV`. This is a scope decision, not a claim
+   that the characterization is complete — the full-OTA characterization and
+   the mismatch-disabled control remain open caveats (see §7.2).
+6. **Energy is quoted end-to-end, converter-inclusive, at equal accuracy.**
+   Every energy number in the paper includes the input DAC, the output ADC,
+   the bias-up/duty-cycling overhead and the trim cost, and is compared against
+   the digital DEQ and MLP baselines *at the same accuracy point* (Paper
+   outline, Table 2). The first-order model is
+   `runs/power/energy_model.py` (stdlib only, importable module + CLI) with
+   its assumptions documented in `docs/icml_mondeq/energy_model.md` and its
+   numbers in `runs/power/energy_model.json`; `runs/power/test_energy_model.py`
+   guards the units, the monotonicity, and the consistency with the existing
+   power budget. The first-order budget in `runs/power/power_budget.py` is
+   unchanged and remains the mismatch/speed reference.
+
+### 11.4 Work in progress
+
+Planned artifacts for the pivot. Status is as observed in the working tree on
+1 December 2026: **every file listed below now exists**, but most of them were
+written in parallel and **none has been reviewed or recorded as a result**
+here. They are listed so that the remaining review work is explicit.
+
+| Artifact | Purpose | Status |
+|---|---|---|
+| `docs/icml_mondeq/theory_thm1.md` | Statement and proof of Theorem 1, the structured-RMT probabilistic yield certificate, in the units of the model (`λ_min(D_l̃ − ½(W̃ + W̃ᵀ)) > 0`) | in progress (file present in the working tree; not yet reviewed) |
+| `docs/icml_mondeq/theory_thm2.md` | Statement and proof of Theorem 2, the continuous-time tracking-bandwidth bound `‖z(t) − z*(x(t))‖ ≤ (L/μ) sup_t‖ẋ(t)‖` | in progress (file present in the working tree; not yet reviewed) |
+| `cmos_mondeq/yield_bound.py` | Differentiable yield objective: the structured-variance penalty that replaces the blunt uniform margin `m`, with the regularizer inside the implicit-gradient training loop | in progress (file present in the working tree; not yet reviewed) |
+| `runs/theory/verify_rmt_bound.py` | Numerical verification of the Theorem 1 bound against Monte-Carlo dies (yield vs. σ) | in progress (script present in the working tree; results not yet audited) |
+| `runs/theory/verify_tracking_bound.py` | Numerical verification of the Theorem 2 tracking bound on a streaming input | in progress (script present in the working tree; results not yet audited) |
+| `bench/streaming_equalizer.py` | LMS/Wiener streaming equalizer benchmark, version (b): analog sample stream → equalized symbol | in progress (file present in the working tree; not yet reviewed) |
+| `bench/lasso.py` | Streaming LASSO / dynamic sparse recovery benchmark | in progress (file present in the working tree; not yet reviewed) |
+| `bench/heat1d.py` | 1D steady-state nonlinear heat equation benchmark (the decided third benchmark) | in progress (file present in the working tree; not yet reviewed) |
+| `runs/power/energy_model.py` | Converter-inclusive, trim-inclusive first-order energy/area model with the margin-linked settling law; CLI writes `runs/power/energy_model.json` | **in progress** (this entry; module, JSON, doc and pytest suite written, constants still partly placeholders pending a GF22FDX layout check and the Murmann ADC survey) |
+
+Nothing in this section is a result. The reporting rule at the end of §1–§10
+applies unchanged: a number is only "final" when its referenced log or JSON
+contains the completed evaluation with an unambiguous run identity and a clear
+metric/split.
+
+---

@@ -219,6 +219,471 @@
           2
         ]
       }
+    },
+    "lms_eq": {
+      "file": "lms_eq.npz",
+      "sha256_file": "9621005be387a9a7468701b0c5d330a8f43b3baa8a765213b84d1b29ad18de38",
+      "array_sha256": {
+        "X_train": "a609dc2c97bab0ad472aa8e7af78c1284fb5894290c787ff1831471b007e137a",
+        "y_train": "1496f5ff933077fab5678ae1d457b541ae5546a6b93f3d36e815cdc1ee392fcd",
+        "X_val": "5b57f82ef3c52d20f11b0e3bc328247d285ef08ee27dde2d782921dcdb7298c6",
+        "y_val": "b053f8fd94203620a17b3795e7ab061a48c6d5aaa21bd72a44b0228f50b514e6",
+        "X_test": "4495bb109370255256962ed9ad1d7b4e9128cda5e9b2ea3210760c6d15c356e8",
+        "y_test": "7f35900902fa6c0ea1fec47ab774af7be2a787de5c684e0b2310e614e29cd60e",
+        "y_mean": "00fd8dd3c4c399f1c8a46c6e0f70f37394cfaa6dce3499530bd72a1ac88720de",
+        "y_std": "798651eb94b55055e6b9c676d18fde36cf23d512234baa38340b24b9273a6e36",
+        "input_min": "0de4b478dd29665ca081f339cfca24c7cd0d2c87614a71d6d57c5bf03ed1d5ad",
+        "input_range": "b21d1ae677b57c791b399cc6f55cc5b535979a39e48944785e9c274ef2400708"
+      },
+      "shapes": {
+        "X_train": [
+          16000,
+          9
+        ],
+        "y_train": [
+          16000
+        ],
+        "X_val": [
+          4000,
+          9
+        ],
+        "y_val": [
+          4000
+        ],
+        "X_test": [
+          8000,
+          9
+        ],
+        "y_test": [
+          8000
+        ],
+        "y_mean": [
+          1
+        ],
+        "y_std": [
+          1
+        ],
+        "input_min": [
+          9
+        ],
+        "input_range": [
+          9
+        ]
+      },
+      "description": "Streaming LMS/Wiener equalizer; BPSK over ISI channel + tanh NL + AWGN; target s_{t-DELAY}.",
+      "params": {
+        "channel_taps_normalised": [
+          0.2589191112012619,
+          0.8630637040042062,
+          0.3883786668018928,
+          -0.17261274080084124,
+          0.08630637040042062
+        ],
+        "channel_zeros_abs": [
+          0.34297428712326944,
+          0.34297428712326944,
+          1.066748451242945,
+          2.6564007862191295
+        ],
+        "channel_nonminimum_phase_zeros": 2,
+        "nl_alpha_tanh": 0.2,
+        "snr_db": 20.0,
+        "modulation": "BPSK",
+        "d_taps": 9,
+        "decision_delay": 4,
+        "roll_off": 0.3,
+        "pulse_span_symbols": 6,
+        "lms_mu": 0.01,
+        "seeds": {
+          "train": 1001,
+          "val": 1002,
+          "test": 2027
+        },
+        "split_sizes": {
+          "train": 16000,
+          "val": 4000,
+          "test": 8000
+        }
+      },
+      "stats": {
+        "y_mean": -0.0045,
+        "y_std": 0.9999898749487416,
+        "input_min": [
+          -2.266757016588423,
+          -2.266757016588423,
+          -2.266757016588423,
+          -2.266757016588423,
+          -2.266757016588423,
+          -2.266757016588423,
+          -2.266757016588423,
+          -2.266757016588423,
+          -2.266757016588423
+        ],
+        "input_range": [
+          4.561274927085073,
+          4.561274927085073,
+          4.561274927085073,
+          4.561274927085073,
+          4.561274927085073,
+          4.561274927085073,
+          4.561274927085073,
+          4.561274927085073,
+          4.561274927085073
+        ]
+      },
+      "baselines": {
+        "unequalized": {
+          "val_ser": 0.44825,
+          "test_ser": 0.4585
+        },
+        "wiener": {
+          "val": {
+            "mse": 0.14167166318554203,
+            "ser": 0.00775
+          },
+          "test": {
+            "mse": 0.1302462029030229,
+            "ser": 0.004875
+          },
+          "taps": [
+            0.11387473095705145,
+            -0.13650883271500194,
+            -0.08625537273604672,
+            1.006672283678502,
+            -0.4283989343917424,
+            0.367037773223386,
+            -0.29247525938211166,
+            0.17720080582986636,
+            -0.09025768253030858
+          ]
+        },
+        "lms": {
+          "mu": 0.01,
+          "val": {
+            "mse": 0.14225953234983602,
+            "ser": 0.0075
+          },
+          "test": {
+            "mse": 0.13086355100788574,
+            "ser": 0.004875
+          },
+          "taps": [
+            0.12657431751149345,
+            -0.1412951205232805,
+            -0.07006239319214497,
+            1.0044011668552582,
+            -0.4192446698230752,
+            0.3670252097952484,
+            -0.28677747792944114,
+            0.1812543919662256,
+            -0.08095627467702547
+          ]
+        }
+      }
+    },
+    "lasso": {
+      "file": "lasso.npz",
+      "sha256_file": "4e6e3ba9346c87f361865ce28e74e0e717553585cd062bb9125db6c7cb93201d",
+      "array_sha256": {
+        "X_train": "19394ee7c2a718dfd636da0f4ed98949dd83f384cb039c4b0bad67453ccbcd4d",
+        "y_train": "7d7ee2c7515dd4e95663746fb0cccd955a1d32fb2b39f7b1c0afc8c39d4b957a",
+        "X_val": "c6b216d699c1a0e84bf769e3d767afecfba7a66ae305839d9fa20547464f6c94",
+        "y_val": "b6f4aead922c5f400f4cda1b385a2ca8e7408199115e382c95eb1a36fd53dfd0",
+        "X_test": "17d095beb2b8e73cac49335b32bb4b97e65dbc74f3970416a88ac4a62e0af3bb",
+        "y_test": "b3e29b4bdc49a7c181db246601aa3f6b6026ec338f049edf96a825767a04b4c3",
+        "A": "3095fa1b39ab6fa332f48af424a8834c0aa5ef955c1989415307f37e3fe5cf12",
+        "y_mean": "058ccf1ca20d5e8f71ca25ea8d102d2b98fb9f037a5438eae649f5e9e12d25a3",
+        "y_std": "97b93c356c2ccd3d8899ecd41a7bf7a3602efbf00bd052531f989d3de2a09754",
+        "input_min": "994dd4b779848ed8a09c1ce0c20fb29270991cf30d7d9efb6f3d92d80ea82096",
+        "input_range": "07aa80e48b0be756fb19818365595d3ae0577738938418d27be279e6e57e024f"
+      },
+      "shapes": {
+        "X_train": [
+          16000,
+          16
+        ],
+        "y_train": [
+          16000,
+          32
+        ],
+        "X_val": [
+          4000,
+          16
+        ],
+        "y_val": [
+          4000,
+          32
+        ],
+        "X_test": [
+          8000,
+          16
+        ],
+        "y_test": [
+          8000,
+          32
+        ],
+        "A": [
+          16,
+          32
+        ],
+        "y_mean": [
+          1
+        ],
+        "y_std": [
+          1
+        ],
+        "input_min": [
+          16
+        ],
+        "input_range": [
+          16
+        ]
+      },
+      "description": "Sparse-coding LASSO regression: x=Az+noise -> exact LASSO code z_lambda(x).",
+      "params": {
+        "M": 16,
+        "K": 32,
+        "nnz": [
+          3,
+          4
+        ],
+        "lambda": 0.1,
+        "noise_std": 0.02,
+        "dictionary_seed": 0,
+        "exact_fista_iters": 5000,
+        "seeds": {
+          "train": 3001,
+          "val": 3002,
+          "test": 2027
+        },
+        "split_sizes": {
+          "train": 16000,
+          "val": 4000,
+          "test": 8000
+        },
+        "dictionary_mutual_coherence": 0.7479410772917859
+      },
+      "stats": {
+        "y_mean": 0.000130063789453873,
+        "y_std": 0.29919475548920166,
+        "input_min": [
+          -1.8113902000221567,
+          -1.7740962231146251,
+          -2.1407079436537506,
+          -1.5246648296040342,
+          -1.9060956578491244,
+          -1.8425843098731072,
+          -2.0505181711523854,
+          -2.4752394008192553,
+          -2.5518435254930534,
+          -1.9916637111613738,
+          -1.6738980076926784,
+          -1.7413459240361375,
+          -1.8664258726938305,
+          -1.9283790573181794,
+          -2.203999106284229,
+          -1.932971021294031
+        ],
+        "input_range": [
+          3.33817794312675,
+          3.670130851469747,
+          4.066335283227219,
+          3.110843471964846,
+          4.027103464627642,
+          3.653099494172862,
+          4.106673387978194,
+          4.818420979373204,
+          4.984393252411623,
+          3.818686047437862,
+          3.50688291183332,
+          3.4494928762981774,
+          3.6430347401257634,
+          3.6912105327259277,
+          4.432718102245618,
+          3.775032552310219
+        ]
+      },
+      "kkt_max_residual": {
+        "train": 2.3224070014316034e-07,
+        "val": 2.1810937375632555e-08,
+        "test": 4.3686797776554265e-08
+      },
+      "baselines": {
+        "ista_K5": {
+          "test_rmse_raw": 0.19192462798527735,
+          "test_rmse_norm": 0.6414705621141951
+        },
+        "fista_K5": {
+          "test_rmse_raw": 0.18118232047828353,
+          "test_rmse_norm": 0.6055664985906568
+        },
+        "ista_K10": {
+          "test_rmse_raw": 0.1657622677715172,
+          "test_rmse_norm": 0.5540279858866035
+        },
+        "fista_K10": {
+          "test_rmse_raw": 0.13007888284057118,
+          "test_rmse_norm": 0.43476324519085996
+        },
+        "ista_K20": {
+          "test_rmse_raw": 0.1302933330465628,
+          "test_rmse_norm": 0.4354800030953927
+        },
+        "fista_K20": {
+          "test_rmse_raw": 0.05464150754334867,
+          "test_rmse_norm": 0.18262856063103938
+        },
+        "ista_K50": {
+          "test_rmse_raw": 0.07185516903788959,
+          "test_rmse_norm": 0.24016186019170693
+        },
+        "fista_K50": {
+          "test_rmse_raw": 0.008278766026718778,
+          "test_rmse_norm": 0.027670157564033807
+        },
+        "ista_K100": {
+          "test_rmse_raw": 0.03617930548268339,
+          "test_rmse_norm": 0.12092225822450671
+        },
+        "fista_K100": {
+          "test_rmse_raw": 0.0017959491711995869,
+          "test_rmse_norm": 0.006002609130842219
+        }
+      }
+    },
+    "heat1d": {
+      "file": "heat1d.npz",
+      "sha256_file": "b2cd91fbb652c64a439d05b2359288aacb4a67495d1a47d7123f9c59d0676946",
+      "array_sha256": {
+        "X_train": "067e7d2382eff5f1361158df733381bf5cfe96d881684e8cbd53d9e2b332d5c8",
+        "y_train": "b9937b3b9321e24aa78dff9d66adac2ea0b69cd04e7c95af1b5cbfeba7f9d930",
+        "X_val": "26367c2e55b125fb8da0c2769d8de2a99e2b45a8a62b9be5022691e8d09525a2",
+        "y_val": "b1c81d8a909f27ef168af662cba45ef6ccdaf03f31a20e92982e5d6009c0091f",
+        "X_test": "973916f87cea9dd475ba6622c76f30b86f65510519b11d90d915de55b500b5e1",
+        "y_test": "d99ef62910ec0624d18c74cdbfd4e05f6c9dc56921a275d2365f7bac66e5b828",
+        "X_test_ood": "60c911c5a40f5fc8f04e26e12aef5584fa242d21836560f7bcab9dc67ad6c12e",
+        "y_test_ood": "dc4362eb2de6ec03095ba87f3981462fcfcc4d040948b31a2245494553cc5995",
+        "y_mean": "dc7190521bf99dc3c9374cd47cf29ec424d89e3a2427787a477e87ad5244a8d9",
+        "y_std": "6e9bd0b0d48a6839a0b0408395e0f93c5fe49a64ea30f9be06b251c47b1b99ca",
+        "input_min": "dfe06559fd8544b336d35d05bb5f8f1655c776834db7d257c24f9a052390bc16",
+        "input_range": "b4756ab14fef9761d1b6e83f078c770fc91e2e604d49d258d036b5d66707b35f"
+      },
+      "shapes": {
+        "X_train": [
+          8000,
+          8
+        ],
+        "y_train": [
+          8000,
+          16
+        ],
+        "X_val": [
+          2000,
+          8
+        ],
+        "y_val": [
+          2000,
+          16
+        ],
+        "X_test": [
+          4000,
+          8
+        ],
+        "y_test": [
+          4000,
+          16
+        ],
+        "X_test_ood": [
+          4000,
+          8
+        ],
+        "y_test_ood": [
+          4000,
+          16
+        ],
+        "y_mean": [
+          1
+        ],
+        "y_std": [
+          1
+        ],
+        "input_min": [
+          8
+        ],
+        "input_range": [
+          8
+        ]
+      },
+      "description": "1-D steady nonlinear heat equation -(k u')' + c u^3 = f, Dirichlet; x=(log-kappa coeffs, forcing coeffs) -> u at 16 points.",
+      "params": {
+        "operator": "-(kappa u')' + C_REACT*u^3 = f",
+        "C_REACT": 10.0,
+        "kappa": "exp(sum_m a_m sin(m pi s)), m=1..3",
+        "forcing": "sum_m b_m sin(m pi s), m=1..5",
+        "grid_cells": 272,
+        "interior_unknowns": 271,
+        "newton_residual_tol": 1e-10,
+        "obs_points": "s=p/17, p=1..16",
+        "amp_id": {
+          "a": 1.0,
+          "b": 4.0
+        },
+        "amp_ood": {
+          "a": 2.5,
+          "b": 8.0
+        },
+        "seeds": {
+          "train": 4001,
+          "val": 4002,
+          "test": 2027,
+          "ood": 2028
+        },
+        "split_sizes": {
+          "train": 8000,
+          "val": 2000,
+          "test": 4000,
+          "test_ood": 4000
+        }
+      },
+      "stats": {
+        "y_mean": 0.0027626092879369955,
+        "y_std": 0.20795904813691363,
+        "input_min": [
+          -0.999553979440726,
+          -0.999883873172686,
+          -0.9999992361602341,
+          -3.9999318040971357,
+          -3.9982546754188792,
+          -3.999187843495613,
+          -3.99988837048498,
+          -3.9987199415090124
+        ],
+        "input_range": [
+          1.9993346597062915,
+          1.9997521578678763,
+          1.999469835392905,
+          7.999811868415719,
+          7.9951172476758785,
+          7.999085276101065,
+          7.999760531346214,
+          7.998304482005314
+        ]
+      },
+      "conditioning": {
+        "linearized_operator": "J = K + 3 C diag(u^2) (cond = 2-norm condition number, dense, at the solution)",
+        "id_test": {
+          "median": 65620.01519612994,
+          "p95": 149943.20765180574,
+          "max": 273594.62224860734,
+          "mean": 75105.78673133647
+        },
+        "ood_test": {
+          "median": 215511.64682322092,
+          "p95": 1799952.6601073171,
+          "max": 6742848.873531218,
+          "mean": 469611.4207136351
+        }
+      }
     }
   }
 }

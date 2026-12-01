@@ -1,0 +1,49 @@
+=== friedman2 plain 04:32:41 ===
+WALL 166.23 s
+DONE friedman2 plain 04:35:27
+=== friedman2 yield 04:35:27 ===
+WALL 173.16 s
+DONE friedman2 yield 04:38:21
+=== split_friedman2 plain 04:38:21 ===
+WALL 26.77 s
+DONE split_friedman2 plain 04:38:47
+=== split_friedman2 yield 04:38:47 ===
+WALL 28.46 s
+DONE split_friedman2 yield 04:39:16
+=== lms_eq plain 04:39:16 ===
+WALL 162.74 s
+DONE lms_eq plain 04:41:59
+=== lms_eq yield 04:41:59 ===
+WALL 153.93 s
+DONE lms_eq yield 04:44:32
+=== split_lms_eq plain 04:44:32 ===
+WALL 24.92 s
+DONE split_lms_eq plain 04:44:57
+=== split_lms_eq yield 04:44:57 ===
+WALL 24.41 s
+DONE split_lms_eq yield 04:45:22
+=== lasso plain 04:45:22 ===
+WALL 135.69 s
+DONE lasso plain 04:47:38
+=== lasso yield 04:47:38 ===
+WALL 111.22 s
+DONE lasso yield 04:49:29
+=== split_lasso plain 04:49:29 ===
+WALL 20.15 s
+DONE split_lasso plain 04:49:49
+=== split_lasso yield 04:49:49 ===
+WALL 20.33 s
+DONE split_lasso yield 04:50:09
+=== heat1d plain 04:50:09 ===
+WALL 126.46 s
+DONE heat1d plain 04:52:16
+=== heat1d yield 04:52:16 ===
+WALL 117.33 s
+DONE heat1d yield 04:54:13
+=== split_heat1d plain 04:54:13 ===
+WALL 18.59 s
+DONE split_heat1d plain 04:54:32
+=== split_heat1d yield 04:54:32 ===
+WALL 19.53 s
+DONE split_heat1d yield 04:54:51
+ALL_DONE

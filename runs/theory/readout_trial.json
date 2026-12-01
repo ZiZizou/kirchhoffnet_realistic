@@ -1,0 +1,361 @@
+{
+  "experiments": [
+    {
+      "checkpoint": "runs/allmm/m025_s069.pt",
+      "dataset": "friedman2",
+      "train_samples": 20000,
+      "calibration_samples": 128,
+      "test_samples": 4000,
+      "nominal_rmse_raw": 22.878469467163086,
+      "results": [
+        {
+          "sigma": 0.069,
+          "nominal_rmse_raw": 22.878469467163086,
+          "dies_requested": 20,
+          "dies_valid": 20,
+          "mean_before_rmse_raw": 34.49564733505249,
+          "mean_after_rmse_raw": 7.44433023929596,
+          "mean_recovered_excess_rmse_fraction": 1.8039823952427152,
+          "mean_recovered_excess_mse_fraction": 1.3116195711597396,
+          "mean_linearized_rmse_raw": 1.9610761851072311,
+          "per_die": [
+            {
+              "die": 0,
+              "before_rmse_raw": 36.92536544799805,
+              "after_rmse_raw": 7.066871166229248,
+              "linearized_rmse_raw": 1.0057969093322754,
+              "fraction_excess_rmse_recovered": 2.125629343486744,
+              "fraction_excess_mse_recovered": 1.5636319838931771
+            },
+            {
+              "die": 1,
+              "before_rmse_raw": 29.56777000427246,
+              "after_rmse_raw": 7.3746724128723145,
+              "linearized_rmse_raw": 1.1635053157806396,
+              "fraction_excess_rmse_recovered": 3.3177007772759417,
+              "fraction_excess_mse_recovered": 2.336944863102844
+            },
+            {
+              "die": 2,
+              "before_rmse_raw": 25.59707260131836,
+              "after_rmse_raw": 7.12047004699707,
+              "linearized_rmse_raw": 1.0904005765914917,
+              "fraction_excess_rmse_recovered": 6.79635888084943,
+              "fraction_excess_mse_recovered": 4.587058793965009
+            },
+            {
+              "die": 3,
+              "before_rmse_raw": 17.59044647216797,
+              "after_rmse_raw": 8.28591251373291,
+              "linearized_rmse_raw": 1.604945182800293,
+              "fraction_excess_rmse_recovered": 0.0,
+              "fraction_excess_mse_recovered": 0.0
+            },
+            {
+              "die": 4,
+              "before_rmse_raw": 21.736066818237305,
+              "after_rmse_raw": 6.986817359924316,
+              "linearized_rmse_raw": 2.197012186050415,
+              "fraction_excess_rmse_recovered": 0.0,
+              "fraction_excess_mse_recovered": 0.0
+            },
+            {
+              "die": 5,
+              "before_rmse_raw": 22.86768341064453,
+              "after_rmse_raw": 7.28938102722168,
+              "linearized_rmse_raw": 1.7348711490631104,
+              "fraction_excess_rmse_recovered": 0.0,
+              "fraction_excess_mse_recovered": 0.0
+            },
+            {
+              "die": 6,
+              "before_rmse_raw": 18.052555084228516,
+              "after_rmse_raw": 6.923718452453613,
+              "linearized_rmse_raw": 1.9024227857589722,
+              "fraction_excess_rmse_recovered": 0.0,
+              "fraction_excess_mse_recovered": 0.0
+            },
+            {
+              "die": 7,
+              "before_rmse_raw": 26.790834426879883,
+              "after_rmse_raw": 8.253561973571777,
+              "linearized_rmse_raw": 1.725495457649231,
+              "fraction_excess_rmse_recovered": 4.738124547217588,
+              "fraction_excess_mse_recovered": 3.343004669073248
+            },
+            {
+              "die": 8,
+              "before_rmse_raw": 53.9909553527832,
+              "after_rmse_raw": 7.749418258666992,
+              "linearized_rmse_raw": 2.6803486347198486,
+              "fraction_excess_rmse_recovered": 1.4862694438533628,
+              "fraction_excess_mse_recovered": 1.1937494129262438
+            },
+            {
+              "die": 9,
+              "before_rmse_raw": 20.70721435546875,
+              "after_rmse_raw": 7.69706916809082,
+              "linearized_rmse_raw": 1.6919151544570923,
+              "fraction_excess_rmse_recovered": 0.0,
+              "fraction_excess_mse_recovered": 0.0
+            },
+            {
+              "die": 10,
+              "before_rmse_raw": 12.67232894897461,
+              "after_rmse_raw": 7.346583843231201,
+              "linearized_rmse_raw": 3.405261993408203,
+              "fraction_excess_rmse_recovered": 0.0,
+              "fraction_excess_mse_recovered": 0.0
+            },
+            {
+              "die": 11,
+              "before_rmse_raw": 27.801820755004883,
+              "after_rmse_raw": 8.022621154785156,
+              "linearized_rmse_raw": 2.6966497898101807,
+              "fraction_excess_rmse_recovered": 4.017426026264753,
+              "fraction_excess_mse_recovered": 2.839803100453589
+            },
+            {
+              "die": 12,
+              "before_rmse_raw": 27.502002716064453,
+              "after_rmse_raw": 7.580165863037109,
+              "linearized_rmse_raw": 0.8330658674240112,
+              "fraction_excess_rmse_recovered": 4.308790654368306,
+              "fraction_excess_mse_recovered": 3.000403004538143
+            },
+            {
+              "die": 13,
+              "before_rmse_raw": 52.90251159667969,
+              "after_rmse_raw": 7.636578559875488,
+              "linearized_rmse_raw": 1.9370815753936768,
+              "fraction_excess_rmse_recovered": 1.5076561923786842,
+              "fraction_excess_mse_recovered": 1.2044200652220158
+            },
+            {
+              "die": 14,
+              "before_rmse_raw": 54.35064697265625,
+              "after_rmse_raw": 7.00562858581543,
+              "linearized_rmse_raw": 2.8810386657714844,
+              "fraction_excess_rmse_recovered": 1.5043451753084833,
+              "fraction_excess_mse_recovered": 1.1951582688792006
+            },
+            {
+              "die": 15,
+              "before_rmse_raw": 62.92985153198242,
+              "after_rmse_raw": 7.428826332092285,
+              "linearized_rmse_raw": 1.2832351922988892,
+              "fraction_excess_rmse_recovered": 1.385745568281939,
+              "fraction_excess_mse_recovered": 1.136244421345676
+            },
+            {
+              "die": 16,
+              "before_rmse_raw": 62.68825149536133,
+              "after_rmse_raw": 6.822595119476318,
+              "linearized_rmse_raw": 4.994714260101318,
+              "fraction_excess_rmse_recovered": 1.403314801781984,
+              "fraction_excess_mse_recovered": 1.1399946011922177
+            },
+            {
+              "die": 17,
+              "before_rmse_raw": 22.49262046813965,
+              "after_rmse_raw": 7.038898468017578,
+              "linearized_rmse_raw": 2.456796884536743,
+              "fraction_excess_rmse_recovered": 0.0,
+              "fraction_excess_mse_recovered": 0.0
+            },
+            {
+              "die": 18,
+              "before_rmse_raw": 38.1002197265625,
+              "after_rmse_raw": 7.441787242889404,
+              "linearized_rmse_raw": 0.6281432509422302,
+              "fraction_excess_rmse_recovered": 2.0141200559207406,
+              "fraction_excess_mse_recovered": 1.504247973134416
+            },
+            {
+              "die": 19,
+              "before_rmse_raw": 54.646728515625,
+              "after_rmse_raw": 7.815027236938477,
+              "linearized_rmse_raw": 1.3088228702545166,
+              "fraction_excess_rmse_recovered": 1.4741664378663495,
+              "fraction_excess_mse_recovered": 1.18773026546901
+            }
+          ]
+        },
+        {
+          "sigma": 0.116,
+          "nominal_rmse_raw": 22.878469467163086,
+          "dies_requested": 20,
+          "dies_valid": 20,
+          "mean_before_rmse_raw": 48.94049606323242,
+          "mean_after_rmse_raw": 7.979612183570862,
+          "mean_recovered_excess_rmse_fraction": 5.578985111511818,
+          "mean_recovered_excess_mse_fraction": 3.9332933527811016,
+          "mean_linearized_rmse_raw": 5.620153629779816,
+          "per_die": [
+            {
+              "die": 0,
+              "before_rmse_raw": 47.98682403564453,
+              "after_rmse_raw": 7.626816272735596,
+              "linearized_rmse_raw": 2.965359926223755,
+              "fraction_excess_rmse_recovered": 1.6074334004177602,
+              "fraction_excess_mse_recovered": 1.2614810231043203
+            },
+            {
+              "die": 1,
+              "before_rmse_raw": 36.55900573730469,
+              "after_rmse_raw": 7.73053503036499,
+              "linearized_rmse_raw": 3.4872682094573975,
+              "fraction_excess_rmse_recovered": 2.107261743083797,
+              "fraction_excess_mse_recovered": 1.5702156687746576
+            },
+            {
+              "die": 2,
+              "before_rmse_raw": 32.263519287109375,
+              "after_rmse_raw": 8.055753707885742,
+              "linearized_rmse_raw": 3.0156307220458984,
+              "fraction_excess_rmse_recovered": 2.579396598169809,
+              "fraction_excess_mse_recovered": 1.8860291032922212
+            },
+            {
+              "die": 3,
+              "before_rmse_raw": 23.09347915649414,
+              "after_rmse_raw": 8.107748031616211,
+              "linearized_rmse_raw": 4.447615146636963,
+              "fraction_excess_rmse_recovered": 69.69793394661438,
+              "fraction_excess_mse_recovered": 47.304087312303764
+            },
+            {
+              "die": 4,
+              "before_rmse_raw": 27.165311813354492,
+              "after_rmse_raw": 8.074451446533203,
+              "linearized_rmse_raw": 6.375848293304443,
+              "fraction_excess_rmse_recovered": 4.453361897897256,
+              "fraction_excess_mse_recovered": 3.135962450815035
+            },
+            {
+              "die": 5,
+              "before_rmse_raw": 32.50276565551758,
+              "after_rmse_raw": 7.499987602233887,
+              "linearized_rmse_raw": 4.85435676574707,
+              "fraction_excess_rmse_recovered": 2.5978811919293734,
+              "fraction_excess_mse_recovered": 1.876491199293313
+            },
+            {
+              "die": 6,
+              "before_rmse_raw": 25.84122657775879,
+              "after_rmse_raw": 7.378037452697754,
+              "linearized_rmse_raw": 5.2650041580200195,
+              "fraction_excess_rmse_recovered": 6.231759282268251,
+              "fraction_excess_mse_recovered": 4.249091718081332
+            },
+            {
+              "die": 7,
+              "before_rmse_raw": 35.65750503540039,
+              "after_rmse_raw": 9.100732803344727,
+              "linearized_rmse_raw": 4.752540111541748,
+              "fraction_excess_rmse_recovered": 2.0781515232701406,
+              "fraction_excess_mse_recovered": 1.5890125847209056
+            },
+            {
+              "die": 8,
+              "before_rmse_raw": 83.70952606201172,
+              "after_rmse_raw": 8.215319633483887,
+              "linearized_rmse_raw": 8.20663833618164,
+              "fraction_excess_rmse_recovered": 1.2410471008475121,
+              "fraction_excess_mse_recovered": 1.0703181224101677
+            },
+            {
+              "die": 9,
+              "before_rmse_raw": 28.677597045898438,
+              "after_rmse_raw": 8.196131706237793,
+              "linearized_rmse_raw": 4.745546340942383,
+              "fraction_excess_rmse_recovered": 3.5318183746747565,
+              "fraction_excess_mse_recovered": 2.526013359001584
+            },
+            {
+              "die": 10,
+              "before_rmse_raw": 20.3126220703125,
+              "after_rmse_raw": 8.397502899169922,
+              "linearized_rmse_raw": 9.822592735290527,
+              "fraction_excess_rmse_recovered": 0.0,
+              "fraction_excess_mse_recovered": 0.0
+            },
+            {
+              "die": 11,
+              "before_rmse_raw": 33.29228591918945,
+              "after_rmse_raw": 8.994152069091797,
+              "linearized_rmse_raw": 7.271256446838379,
+              "fraction_excess_rmse_recovered": 2.33325927742558,
+              "fraction_excess_mse_recovered": 1.7565229996784195
+            },
+            {
+              "die": 12,
+              "before_rmse_raw": 34.08399963378906,
+              "after_rmse_raw": 7.8705153465271,
+              "linearized_rmse_raw": 2.4333393573760986,
+              "fraction_excess_rmse_recovered": 2.33933458725005,
+              "fraction_excess_mse_recovered": 1.7229879521341431
+            },
+            {
+              "die": 13,
+              "before_rmse_raw": 78.65957641601562,
+              "after_rmse_raw": 8.051264762878418,
+              "linearized_rmse_raw": 5.5893683433532715,
+              "fraction_excess_rmse_recovered": 1.265810513905366,
+              "fraction_excess_mse_recovered": 1.0809691429368518
+            },
+            {
+              "die": 14,
+              "before_rmse_raw": 79.47180938720703,
+              "after_rmse_raw": 7.235321998596191,
+              "linearized_rmse_raw": 8.152497291564941,
+              "fraction_excess_rmse_recovered": 1.2764132226630873,
+              "fraction_excess_mse_recovered": 1.0813270881020105
+            },
+            {
+              "die": 15,
+              "before_rmse_raw": 95.87318420410156,
+              "after_rmse_raw": 8.881331443786621,
+              "linearized_rmse_raw": 3.9309592247009277,
+              "fraction_excess_rmse_recovered": 1.1917555000224325,
+              "fraction_excess_mse_recovered": 1.0512844774452665
+            },
+            {
+              "die": 16,
+              "before_rmse_raw": 98.70808410644531,
+              "after_rmse_raw": 7.0504350662231445,
+              "linearized_rmse_raw": 14.522293090820312,
+              "fraction_excess_rmse_recovered": 1.2087315684806408,
+              "fraction_excess_mse_recovered": 1.0513799182767285
+            },
+            {
+              "die": 17,
+              "before_rmse_raw": 30.481082916259766,
+              "after_rmse_raw": 7.242559909820557,
+              "linearized_rmse_raw": 7.208160400390625,
+              "fraction_excess_rmse_recovered": 3.0566492906725835,
+              "fraction_excess_mse_recovered": 2.1609616448309428
+            },
+            {
+              "die": 18,
+              "before_rmse_raw": 51.4461784362793,
+              "after_rmse_raw": 7.369835376739502,
+              "linearized_rmse_raw": 1.8469047546386719,
+              "fraction_excess_rmse_recovered": 1.5428728676559103,
+              "fraction_excess_mse_recovered": 1.2209359136645035
+            },
+            {
+              "die": 19,
+              "before_rmse_raw": 83.02433776855469,
+              "after_rmse_raw": 8.513811111450195,
+              "linearized_rmse_raw": 3.5098929405212402,
+              "fraction_excess_rmse_recovered": 1.238830342987675,
+              "fraction_excess_mse_recovered": 1.0707953767558571
+            }
+          ]
+        }
+      ],
+      "scope": "All-component frozen mismatch; per-die ridge readout refit on training prefix, test evaluation in raw units. Ridge penalty 1e-6. Linearized output is first-order feature perturbation with nominal readout and does not refit."
+    }
+  ]
+}

@@ -115,3 +115,49 @@ The OOD split is about 3 times worse at the median, and about 25 times worse at 
 - stream functions running, with finite and bounded differences
 
 The `rmse_raw` round-trip test is weak: it only checks that a value is zero when prediction equals truth.
+
+
+## Equilibrium-benchmark baselines
+
+`baselines_equilibrium.py` writes `results/equilibrium_baselines.json`; logs are `results/eqb_<dataset>.log`. Settings: AdamW (weight decay 1e-4), cosine LR to zero, Huber(δ=1) on normalized targets, batch 256, 300 epochs (not reduced). Seed-0 selection over lr {0.003, 0.01} × act {tanh, SiLU}; LISTA selects lr only. Seeds 0–2 for the selected config. Equal-parameter MLPs are matched to CMOSMonDEQ(d, n, out) for n ∈ {16, 32, 64}, with 1- and 2-hidden-layer options. The 2-layer n=16 options for lms_eq (694 vs 721 params) and heat1d (936 vs 960) miss the 2% target. Test RMSE is the mean over seeds 0–2, in raw units. Mismatch: exp(σN(0,1)) per weight entry, 20 dies. Each die is evaluated before and after a last-layer ridge refit on 512 train samples (λ=1e-2).
+
+Test RMSE raw (mean of seeds 0–2 for MLPs; ridge and LISTA are single runs for the reported config):
+
+| Dataset | Model | Params | Test RMSE raw | Extra |
+|---|---|---:|---:|---|
+| lms_eq | Ridge (λ=10) | 10 | 0.3609 | SER n/a |
+| lms_eq | MLP n=16, 1 hidden [65] | 716 | 0.07267 | SER 0.00137 |
+| lms_eq | MLP n=16, 2 hidden [21,21] | 694 | 0.06863 | SER 0.00117 |
+| lms_eq | MLP n=32, 1 hidden [224] | 2465 | 0.06875 | SER 0.00125 |
+| lms_eq | MLP n=32, 2 hidden [44,44] | 2465 | 0.05076 | SER 0.00096 |
+| lms_eq | MLP n=64, 1 hidden [820] | 9021 | 0.06839 | SER 0.00117 |
+| lms_eq | MLP n=64, 2 hidden [89,89] | 8990 | 0.04505 | SER 0.00058 |
+| lasso | Ridge (λ=0.1) | 544 | 0.2051 | |
+| lasso | MLP n=16, 1 hidden [27] | 1355 | 0.1629 | |
+| lasso | MLP n=16, 2 hidden [19,19] | 1343 | 0.2084 | |
+| lasso | MLP n=32, 1 hidden [75] | 3707 | 0.1181 | |
+| lasso | MLP n=32, 2 hidden [41,41] | 3763 | 0.0954 | |
+| lasso | MLP n=64, 1 hidden [234] | 11498 | 0.1045 | |
+| lasso | MLP n=64, 2 hidden [85,85] | 11507 | 0.0752 | |
+| lasso | LISTA K=5 | 1541 | 0.0406 | ISTA-5 0.1919, FISTA-5 0.1812 |
+| lasso | LISTA K=10 | 1546 | 0.0248 | ISTA-10 0.1658, FISTA-10 0.1301 |
+| lasso | LISTA K=20 | 1556 | 0.0165 | ISTA-20 0.1303, FISTA-20 0.0546 |
+| heat1d | Ridge (λ=1e-6) | 144 | 0.0815 | OOD 0.3421 |
+| heat1d | MLP n=16, 1 hidden [38] | 966 | 0.00474 | OOD 0.1549 |
+| heat1d | MLP n=16, 2 hidden [20,20] | 936 | 0.00388 | OOD 0.1374 |
+| heat1d | MLP n=32, 1 hidden [116] | 2916 | 0.00219 | OOD 0.1325 |
+| heat1d | MLP n=32, 2 hidden [43,43] | 2983 | 0.00161 | OOD 0.1196 |
+| heat1d | MLP n=64, 1 hidden [397] | 9941 | 0.00162 | OOD 0.1242 |
+| heat1d | MLP n=64, 2 hidden [87,87] | 9847 | 0.00089 | OOD 0.1127 |
+
+The lms_eq ridge result matches the Wiener MSE in the manifest (0.1302, so RMSE 0.361), which checks the linear-solve path. The LISTA values are not compute-matched to ISTA/FISTA: LISTA learns its matrices and per-layer thresholds from 16k labeled samples.
+
+Mismatch on the n=32-budget 2-hidden-layer MLP, weights only, test RMSE raw, mean over 20 dies (before refit / after refit):
+
+| Dataset | σ=0.07 | σ=0.116 | σ=0.15 | σ=0.20 |
+|---|---|---|---|---|
+| lms_eq [44,44] | 0.273 / 0.059 | 0.454 / 0.080 | 0.595 / 0.096 | 0.816 / 0.119 |
+| lasso [41,41] | 0.156 / 0.109 | 0.227 / 0.122 | 0.286 / 0.134 | 0.377 / 0.151 |
+| heat1d [43,43] | 0.0102 / 0.0028 | 0.0172 / 0.0041 | 0.0228 / 0.0052 | 0.0323 / 0.0069 |
+
+Weights+biases gives similar values, and per-die median and worst case are in the JSON.

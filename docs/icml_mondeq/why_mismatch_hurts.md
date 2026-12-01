@@ -83,3 +83,32 @@ The mismatch tracks gm/Id almost exactly, giving σ(ΔVth) ≈ 3.5 mV. Moving th
 2. **Per-chip output calibration**: a least-squares refit of the readout on a few hundred samples. It recovers most of the loss (§5) and is cheap in hardware if the readout weights are programmable or digital. A natural paper story: certificate-guaranteed settling + factory-trained weights + a tiny per-die linear trim.
 3. **Bias point**: weak inversion gives the lowest power but ~11% gm mismatch. Moderate/strong inversion (2.8–14 µA) gives 7%/3.7% at about 3× energy per inference if the speed is used. Choose after (1)+(2), since those may make weak inversion acceptable.
 4. Then re-run the HR-KNet comparison with matched all-component mismatch.
+
+
+## 8. Trim bits: what per-OTA trimming would buy (added 2026-11-30, lead)
+
+**Model of a trim.** After fabrication, each OTA's gain is measured and corrected by a k-bit trim DAC spanning ±R around nominal. The residual mismatch is the trim quantization error: uniform with σ_res = (2R/2^k)/√12.
+
+With R = ±35% (≈3σ of the 11.6% sign-off mismatch):
+
+| Trim bits | Step | Residual σ |
+|---:|---:|---:|
+| 4 | 4.4% | 1.26% |
+| 5 | 2.2% | 0.63% |
+| 6 | 1.1% | 0.32% |
+
+Gm-measurement error is ignored here.
+
+**Result.** The nominal-trained model (test 0.61 raw) was evaluated with residual mismatch on *all* components (W, leak, U, readout), 10 dies. The per-die readout refit uses 256 calibration samples. Sources: `runs/mm_diag/readout_recal.py`, `runs/f2_rerun/u_lr01_seed0_recal_s*.json`.
+
+| Residual σ (trim) | No further calibration, mean / worst | + per-die readout refit, mean / worst |
+|---:|---:|---:|
+| 11.6% (no trim) | 72.6 / 168 | 10.0 / 19.8 |
+| 1.26% (4-bit) | 7.79 / 15.3 | **1.25 / 1.63** |
+| 0.63% (5-bit) | 3.94 / 7.59 | **0.84 / 0.97** |
+| 0.32% (6-bit) | 2.08 / 3.88 | 0.71 / 0.74 |
+
+**Takeaways.**
+- A 4–5-bit per-OTA trim plus a per-die readout refit brings the *nominally trained, most accurate* model to ≈0.8–1.3 raw RMSE under all-component mismatch. That beats our HR-KNet rerun's *nominal* 6.3 and matches Table I's 1.27.
+- Error stays linear in σ_res, as predicted in §3.
+- Trim and readout refit are complementary. Trim shrinks σ; the refit absorbs what is left.

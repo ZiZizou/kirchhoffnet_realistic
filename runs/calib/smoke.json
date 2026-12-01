@@ -1,0 +1,27 @@
+{
+  "checkpoint": "runs/f2_rerun/u_lr01_seed0.pt",
+  "sigma": 0.116,
+  "ncal": 16,
+  "dies": 1,
+  "nominal_raw": 0.6120747923851013,
+  "L0": {
+    "mean": 60.86750411987305,
+    "worst": 60.86750411987305,
+    "codes": 0,
+    "bits": 0
+  },
+  "L1_continuous": {
+    "mean": 52.35436248779297,
+    "worst": 52.35436248779297,
+    "codes": 26,
+    "bits": null
+  },
+  "per_die": [
+    {
+      "die": 0,
+      "raw": 60.86750411987305,
+      "readout_refit_raw": 52.35436248779297
+    }
+  ],
+  "scope": "measured L0/L1 only; no claims for L2-L4"
+}

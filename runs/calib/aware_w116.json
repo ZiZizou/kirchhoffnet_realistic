@@ -1,0 +1,72 @@
+{
+  "checkpoint": "runs/mm_sigma/s0.116_m0.25.pt",
+  "sigma": 0.116,
+  "ncal": 256,
+  "dies": 10,
+  "nominal_raw": 6.276067733764648,
+  "L0": {
+    "mean": 51.5785400390625,
+    "worst": 91.45381927490234,
+    "codes": 0,
+    "bits": 0
+  },
+  "L1_continuous": {
+    "mean": 7.911073017120361,
+    "worst": 10.759224891662598,
+    "codes": 26,
+    "bits": null
+  },
+  "per_die": [
+    {
+      "die": 0,
+      "raw": 61.272361755371094,
+      "readout_refit_raw": 8.41319751739502
+    },
+    {
+      "die": 1,
+      "raw": 34.9547004699707,
+      "readout_refit_raw": 8.60200023651123
+    },
+    {
+      "die": 2,
+      "raw": 30.929407119750977,
+      "readout_refit_raw": 5.892174243927002
+    },
+    {
+      "die": 3,
+      "raw": 85.55447387695312,
+      "readout_refit_raw": 6.382437705993652
+    },
+    {
+      "die": 4,
+      "raw": 53.494773864746094,
+      "readout_refit_raw": 9.0371675491333
+    },
+    {
+      "die": 5,
+      "raw": 50.00876998901367,
+      "readout_refit_raw": 10.759224891662598
+    },
+    {
+      "die": 6,
+      "raw": 27.182249069213867,
+      "readout_refit_raw": 6.128532886505127
+    },
+    {
+      "die": 7,
+      "raw": 91.45381927490234,
+      "readout_refit_raw": 6.957261085510254
+    },
+    {
+      "die": 8,
+      "raw": 22.27924346923828,
+      "readout_refit_raw": 7.801424026489258
+    },
+    {
+      "die": 9,
+      "raw": 58.655601501464844,
+      "readout_refit_raw": 9.137310028076172
+    }
+  ],
+  "scope": "measured L0/L1 only; no claims for L2-L4"
+}

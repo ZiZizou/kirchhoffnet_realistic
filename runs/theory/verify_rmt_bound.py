@@ -11,12 +11,13 @@ from cmos_mondeq.yield_bound import (phi, yield_margin, nominal_operator,
     truncation_threshold, _trunc_lognormal, _bernstein_components)
 
 ROOT=os.path.dirname(__file__)
-OUT=os.path.join(ROOT,'verify_rmt_bound.json')
-PNG=os.path.join(ROOT,'verify_rmt_bound.png')
-DRAWS=5000
-SIGMAS=[.069,.116,.15,.20]
-DELTAS=[.05,.01]
-THREADS=min(16,torch.get_num_threads())
+OUT=os.path.join(ROOT,'verify_rmt_bound_v2.json')
+PNG=os.path.join(ROOT,'verify_rmt_bound_v2.png')
+FAST='--fast' in sys.argv
+DRAWS=2000 if FAST else 5000
+SIGMAS=[.069,.116,.2] if FAST else [.069,.116,.15,.20]
+DELTAS=[.01] if FAST else [.05,.01]
+THREADS=min(8,torch.get_num_threads())
 torch.set_num_threads(THREADS)
 torch.manual_seed(23917)
 
@@ -66,8 +67,11 @@ def model_record(model, label, group, meta):
             T=truncation_threshold(model.n,delta)
             # Bounds are each tagged by the random quantity they bound.
             t,bias,center,Tc,v,L=_bernstein_components(model,sig,delta,sig)
-            from cmos_mondeq.yield_bound import _split_components
+            from cmos_mondeq.yield_bound import _split_components, _split2_components
             split_bound,split_mean,split_parts=_split_components(model,sig,delta,sig)
+            split2_bound,split2_mean,split2_parts=_split2_components(model,sig,delta,sig)
+            split2_margin=float(torch.linalg.eigvalsh(split2_mean).min()-split2_bound)
+            split2=float(torch.linalg.eigvalsh(mbase).min()-torch.linalg.eigvalsh(split2_mean).min()+split2_bound)
             split_margin=float(torch.linalg.eigvalsh(split_mean).min()-split_bound)
             split=float(torch.linalg.eigvalsh(mbase).min()-torch.linalg.eigvalsh(split_mean).min()+split_bound)
             vals={
@@ -75,6 +79,10 @@ def model_record(model, label, group, meta):
                 'split_perturbation_bound':float(split_bound),
                 'split_diag_bound':float(split_parts[0]),
                 'split_offdiag_bound':float(split_parts[1]),
+                'split2_nominal':split2,
+                'split2_perturbation_bound':float(split2_bound),
+                'split2_diag_bound':float(split2_parts[0]),
+                'split2_offdiag_bound':float(split2_parts[1]),
                 'bernstein_centered':float(t),
                 'bernstein_nominal':float(phi(model,sig,delta,kind='bernstein')),
                 'gaussian_taylor_nominal':float(phi(model,sig,delta,kind='gaussian_taylor')),
@@ -95,11 +103,20 @@ def model_record(model, label, group, meta):
               'bounds':vals,
               'ratios_centered':{k:(v/qcenter if qcenter else None) for k,v in vals.items() if k.endswith('centered') or 'unverified' in k},
               'ratios_nominal':{k:(v/qnom if qnom else None) for k,v in vals.items() if k.endswith('nominal') and k!='bernstein_nominal'},
-              'certified_split':bool(split_margin>0),'certified_bernstein':bool(cert),'empirical_yield':emp_y,
+              'certified_split':bool(split_margin>0),'certified_split2':bool(split2_margin>0),'certified_bernstein':bool(cert),'empirical_yield':emp_y,
+              'certified_split2_empirical_consistent':bool((split2_margin<=0) or emp_y >= 1-delta-3*math.sqrt(max(emp_y*(1-emp_y),1/DRAWS)/DRAWS)),
+              'split2_margin_direct':split2_margin,
+              'split2_to_empirical_deficit_ratio':float(split2_bound)/(float(np.quantile(qdiag_samples+qoff_samples,qidx)) or 1e-30),
+              'split2_diag_to_empirical_diag_ratio':float(split2_parts[0])/(float(np.quantile(qdiag_samples,qidx)) or 1e-30),
+              'split2_offdiag_to_empirical_offdiag_ratio':float(split2_parts[1])/(float(np.quantile(qoff_samples,qidx)) or 1e-30),
               'certified_split_empirical_consistent':bool((split_margin<=0) or emp_y >= 1-delta-3*math.sqrt(max(emp_y*(1-emp_y),1/DRAWS)/DRAWS)),
+              'certified_split_empirical_consistent_strict':bool((split_margin<=0) or emp_y >= 1-delta),
+              'certified_split2_empirical_consistent_strict':bool((split2_margin<=0) or emp_y >= 1-delta),
               'split_margin_direct':split_margin,
               'empirical_q_1_minus_delta_split_sum':float(np.quantile(qdiag_samples+qoff_samples,qidx)),
               'split_to_empirical_deficit_ratio':float(split_bound)/(float(np.quantile(qdiag_samples+qoff_samples,qidx)) or 1e-30),
+              'split_diag_to_empirical_diag_ratio':float(split_parts[0])/(float(np.quantile(qdiag_samples,qidx)) or 1e-30),
+              'split_offdiag_to_empirical_offdiag_ratio':float(split_parts[1])/(float(np.quantile(qoff_samples,qidx)) or 1e-30),
               'empirical_q_delta_lambda_min':qmargin,'lambda_min_nominal':lmin,
               'certified_margin_direct':float(torch.linalg.eigvalsh(center).min()-t)})
     return out
@@ -116,8 +133,8 @@ def main():
     # Rebuild every record because the split columns and diagnostics are new.
     records=[]
     completed=set()
-    for n in (16,32,64,128):
-        for margin in (.02,.1,.35):
+    for n in ((16,32,64) if FAST else (16,32,64,128)):
+        for margin in ((.1,) if FAST else (.02,.1,.35)):
             label=f'random_n{n}_m{margin:g}'
             if label in completed: continue
             # Own parameterization; scale A,S above default and set gamma O(1).
@@ -130,7 +147,7 @@ def main():
             save_records(records)
             del m
     for n in (16,32,64):
-        for margin in (.1,.2,.35):
+        for margin in ((.2,) if FAST else (.1,.2,.35)):
             label=f'lowleak_n{n}_m{margin:g}'
             m=CMOSMonDEQ(4,hidden_dim=n,margin=margin,gamma0=1.)
             with torch.no_grad():
@@ -156,7 +173,7 @@ def main():
       'records':records}
     with open(OUT,'w') as f: json.dump(payload,f,indent=2)
     # Ratios by n, kind and random-model grid. Median across margins, sigma and delta.
-    kinds=[('split_nominal','ratios_nominal'),('bernstein_centered','ratios_centered'),('proxy_centered','ratios_centered'),
+    kinds=[('split_nominal','ratios_nominal'),('split2_nominal','ratios_nominal'),('bernstein_centered','ratios_centered'),('proxy_centered','ratios_centered'),
       ('bvh_proxy_centered_unverified','ratios_centered'),('gaussian_taylor_nominal','ratios_nominal'),
       ('worstcase_spectral_nominal','ratios_nominal'),('worstcase_frobenius_nominal','ratios_nominal')]
     fig,ax=plt.subplots(1,2,figsize=(13,4.8))
@@ -179,7 +196,7 @@ def main():
 
 def plot_existing():
     with open(OUT) as f: records=json.load(f)['records']
-    kinds=[('split_nominal','ratios_nominal'),('bernstein_centered','ratios_centered'),('proxy_centered','ratios_centered'),
+    kinds=[('split_nominal','ratios_nominal'),('split2_nominal','ratios_nominal'),('bernstein_centered','ratios_centered'),('proxy_centered','ratios_centered'),
       ('bvh_proxy_centered_unverified','ratios_centered'),('gaussian_taylor_nominal','ratios_nominal'),
       ('worstcase_spectral_nominal','ratios_nominal'),('worstcase_frobenius_nominal','ratios_nominal')]
     fig,ax=plt.subplots(1,2,figsize=(13,4.8))

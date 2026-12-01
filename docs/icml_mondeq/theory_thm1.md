@@ -37,12 +37,25 @@ Leak/self-coupling cancellation makes $M_{ii}=\gamma_i-sW_{ii}$ comparatively sm
 
 `bernstein` remains a rigorous comparison, but its uniform increment term includes large diagonal summands. `gaussian_taylor` is the earlier rigorous linearization/remainder comparison. `worstcase_spectral` and `worstcase_frobenius` are pathwise mismatch bounds under Gaussian truncation. `proxy` and `bvh` remain unverified tightness heuristics. The verification sweep reports empirical versus predicted quantiles and empirical yield; Monte Carlo is a diagnostic and does not replace the theorem.
 
-## Verification summary (5,000 dies/setting)
+## Verification summary (`--fast`, 2,000 dies/setting)
 
-| Family | Settings | Median split / empirical diagonal+off-diagonal deficit | Split certificates | Certified-but-inconsistent |
-|---|---:|---:|---:|---:|
-| Random | 96 | 2.00 | 0 | 0 |
-| Low-leak | 72 | 4.52 | 4 | 0 |
-| Checkpoints | 32 | 3.71 | 0 | 0 |
+Median bound / empirical-deficit ratios by family. Each cell is total / diagonal / off-diagonal; diagonal and off-diagonal denominators are their respective empirical quantiles.
 
-The low-leak family sets $\gamma_i\approx m+10^{-3}$ and uses near-zero self-coupling. The table summarizes total split ratios; diagonal and off-diagonal empirical deficits are recorded separately in the JSON diagnostics. Consistency is checked against the empirical-yield sampling tolerance.
+| Family | Settings | Split total / diag / offdiag | Split2 total / diag / offdiag | Certified split / split2 | Certified but yield < 0.99 (split / split2) |
+|---|---:|---:|---:|---:|---:|
+| Random | 9 | 2.032 / 1.082 / 7.461 | 1.410 / 1.082 / 3.277 | 0 / 0 | 0 / 0 |
+| Low-leak | 9 | 4.773 / 1.153 / 7.898 | 2.453 / 1.153 / 3.254 | 0 / 0 | 0 / 0 |
+| Checkpoints | 12 | 3.413 / 1.153 / 6.815 | 2.130 / 1.153 / 3.317 | 0 / 0 | 0 / 0 |
+| **Total** | **30** | — | — | **0 / 0** | **0 / 0** |
+
+No certified cases occurred, so consistency is vacuous (zero certified cases below the empirical target). Empirical yield and the conservative sampling-tolerance consistency flags are recorded per setting in `runs/theory/verify_rmt_bound_v2.json`; the sweep is diagnostic and does not replace the theorem.
+
+
+## Certified central-moment radius (`split2`)
+
+For each truncated off-diagonal lognormal, `split2` computes outward upper rectangle sums for absolute central moments $\bar\mu_p$, $3\le p\le40$. On each partition cell it bounds $|e^{\sigma z}-m|$ by endpoint extrema and the normal density by its maximum; matching lower rectangles are retained as diagnostics. The mean and variance use exact truncated-normal CDF formulas. It sets
+\[
+\rho=\max_{3\le p\le41}\left(\frac{2\bar\mu_p}{p!\mu_2}\right)^{1/(p-2)},\quad \bar\mu_{41}=b\bar\mu_{40},
+\]
+with the additional floor $b/42$. For $p>40$, $\mu_p\le b^{p-40}\bar\mu_{40}$; when $42\rho\ge b$, the ratio of successive right/left sides is at least one, so checking $p=41$ proves every higher order. (The implementation uses a conservative floating safety factor.) The moment condition gives $R_{ij}=|c_{ij}|\rho$ and $A_{ij}^2=c_{ij}^2\mu_2(E_{ii}+E_{jj})$. Tropp's one-sided inversion is $Rq+\sqrt{R^2q^2+2v q}$, $q=\log(2n/d_2)$. The candidate is minimized with the existing valid off-diagonal candidates, so `split2` cannot be looser than `split`.
+

@@ -6,6 +6,18 @@ def parameter_count(model):
     return sum(p.numel() for p in model.parameters() if p.requires_grad)
 
 
+def margin_floor(model):
+    """Smallest per-unit construction margin of the model, as a float.
+
+    Works for the scalar-margin model (where it equals ``model.margin``
+    bit-for-bit) and for the per-unit learnable-margin model (where the
+    certificate must hold for the worst unit, i.e. the minimum).
+    """
+    mv=getattr(model,'margin_vector',None)
+    if mv is None: return float(model.margin)
+    return float(mv.min())
+
+
 def certificate(model, u=None, x=None, mismatch_samples=0, compliance_rho=0.):
     """Return structural certificate, Lipschitz and optional realized-Jacobian stats."""
     with torch.no_grad():
@@ -24,6 +36,9 @@ def certificate(model, u=None, x=None, mismatch_samples=0, compliance_rho=0.):
             model.quantize_w, model._die, model._leak_die = _q, _d, _l
         delta = W - W_nom
         qerr = float(torch.linalg.matrix_norm(delta, 2))
+        # Worst-case (smallest) per-unit construction margin; equals model.margin
+        # for the scalar-margin model.
+        m_floor = margin_floor(model)
         # Isolate quantization from a currently applied mismatch die.
         old_die, old_leak = model._die, model._leak_die
         try:
@@ -37,9 +52,9 @@ def certificate(model, u=None, x=None, mismatch_samples=0, compliance_rho=0.):
         result = {
             'lambda_min_certificate': structural,
             'structural_margin_realized': structural,
-            'construction_margin': model.margin,
+            'construction_margin': m_floor,
             'quantization_mismatch_weyl_lower_bound': structural - model.s_max * qerr,
-            'quantization_weyl_bound': float(model.margin - model.s_max * sym_delta_norm),
+            'quantization_weyl_bound': float(m_floor - model.s_max * sym_delta_norm),
             'symmetric_weight_perturbation_norm': sym_delta_norm,
             'lipschitz_upper_bound': float(model.gamma.max() + torch.linalg.matrix_norm(W, 2) * (1 + model.alpha)),
             'mismatch_yield': None,
@@ -74,5 +89,5 @@ def certificate(model, u=None, x=None, mismatch_samples=0, compliance_rho=0.):
             'u_space_lambda_min_neg_symJ_mean': sum(vals) / len(vals),
         })
     if model.output_compliance:
-        result['compliance_z_certificate_fraction'] = None if u is None else sum(v >= model.margin-1e-6 for v in result['u_space_lambda_min_neg_symJ_per_sample']) / len(vals)
+        result['compliance_z_certificate_fraction'] = None if u is None else sum(v >= margin_floor(model)-1e-6 for v in result['u_space_lambda_min_neg_symJ_per_sample']) / len(vals)
     return result

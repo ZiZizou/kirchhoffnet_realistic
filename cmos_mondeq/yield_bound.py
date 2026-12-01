@@ -167,6 +167,60 @@ def _split_components(model, sigma, delta, leak_sigma=None, smooth_tau=None):
     return torch.as_tensor(adiag,dtype=w.dtype,device=w.device)+toff+center_bias, mean, (adiag,toff,d1,d2)
 
 
+def _certified_rho(sigma, T, P=40, cells=20000):
+    """Conservative central-moment radius for truncated lognormal."""
+    import numpy as np
+    from scipy.special import ndtr
+    s=float(sigma); z=2*ndtr(T)-1
+    def raw(k): return math.exp(.5*(k*s)**2)*(ndtr(T-k*s)-ndtr(-T-k*s))/z
+    m=raw(1); var=raw(2)-m*m
+    edges=np.linspace(-T,T,cells+1); a=edges[:-1]; b=edges[1:]
+    y0=np.exp(s*a); y1=np.exp(s*b)
+    dmax=np.maximum(abs(y0-m),abs(y1-m)); dmin=np.minimum(abs(y0-m),abs(y1-m))
+    crossing=(a<=math.log(m)/s)&(b>=math.log(m)/s) if s else np.zeros_like(a,dtype=bool)
+    dmin[crossing]=0.
+    near=np.where((a<=0)&(b>=0),0.,np.minimum(abs(a),abs(b)))
+    far=np.maximum(abs(a),abs(b))
+    ph=np.exp(-.5*near**2)/math.sqrt(2*math.pi)
+    pl=np.exp(-.5*far**2)/math.sqrt(2*math.pi)
+    widths=b-a; ups=[]; los=[]
+    for p in range(3,P+1):
+        ups.append(float(np.sum(widths*dmax**p*ph)/z)*(1+1e-9))
+        los.append(float(np.sum(widths*dmin**p*pl)/z))
+    bound=max(abs(math.exp(s*T)-m),abs(math.exp(-s*T)-m))
+    rs=[(2*u/(math.factorial(p)*var))**(1/(p-2)) for p,u in zip(range(3,P+1),ups)]
+    rs.append((2*bound*ups[-1]/(math.factorial(P+1)*var))**(1/(P-1)))
+    rs.append(bound/(P+2))
+    return max(rs)*(1+1e-9),bound,var,ups,los
+
+
+def _split2_components(model, sigma, delta, leak_sigma=None, smooth_tau=None):
+    """Split certificate with an additional bounded-moment Bernstein candidate.
+
+    For Y=e^(sigma Z) conditioned on |Z|<=T, let b=max|Y-EY| and v=Var(Y).
+    Since |Y-EY|<=b, E|Y-EY|^p<=b^(p-2)v. Thus R=b/3
+    satisfies (p!/2)R^(p-2)>=b^(p-2) for every integer p>=3 (equality
+    holds at p=3; the inequality follows inductively since p+1>=3). For an off-diagonal
+    symmetric atom H=Eij+Eji, H^(2k)=P and H^(2k+1)=H, where
+    P=Eii+Ejj and -P<=H<=P; hence the matrix moment condition follows.
+    """
+    w,g=_nominal(model); n=model.n; s=float(sigma)
+    base,mean,parts=_split_components(model,sigma,delta,leak_sigma,smooth_tau)
+    adiag,toff,d1,d2=parts
+    To=math.sqrt(2*math.log(4*max(1,n*(n-1))/d2))
+    _,vw,bw=_trunc_lognormal(s,To,w)
+    rho,b_scalar,variance_scalar,moment_upper,moment_lower=_certified_rho(s,To)
+    off=w-torch.diag(torch.diagonal(w)); coeff=model.s_max/2
+    vo=(coeff**2)*vw*(off.square()+off.T.square())
+    vpar=_smoothmax(vo.sum(1),smooth_tau)
+    R=coeff*rho*_smoothmax(off.abs(),smooth_tau)
+    q=math.log(2*n/d2)
+    mom=R*q+torch.sqrt((2*vpar*q+(R*q).square()).clamp_min(0))
+    tighter=torch.minimum(toff,mom)
+    result=base-toff+tighter
+    return result,mean,(adiag,tighter,d1,d2,mom)
+
+
 def phi(model, sigma, delta, leak_sigma=None, kind='split', smooth_tau=None):
     """Nominal-margin perturbation threshold; split is the certified default.
 
@@ -175,7 +229,7 @@ def phi(model, sigma, delta, leak_sigma=None, kind='split', smooth_tau=None):
     non-rigorous and intended only for tightness plots.
     """
     if not 0 < delta < 1: raise ValueError('delta must be in (0,1)')
-    allowed = {'split','bernstein','gaussian_taylor','bvh','proxy','worstcase_spectral','worstcase_frobenius'}
+    allowed = {'split','split2','bernstein','gaussian_taylor','bvh','proxy','worstcase_spectral','worstcase_frobenius'}
     if kind not in allowed: raise ValueError('unknown kind')
     w,g=_nominal(model); s=float(sigma); sl=s if leak_sigma is None else float(leak_sigma); n=model.n
     T=truncation_threshold(n,delta)
@@ -185,8 +239,9 @@ def phi(model, sigma, delta, leak_sigma=None, kind='split', smooth_tau=None):
             # Entrywise relative perturbations are controlled by || |W| ||_2.
             return model.s_max*ew*torch.linalg.matrix_norm(w.abs(),2)+el*g.abs().max()
         return model.s_max*ew*torch.linalg.matrix_norm(w,'fro')+el*g.norm()
-    if kind=='split':
-        bound,mean,_=_split_components(model,s,delta,sl,smooth_tau)
+    if kind in {'split','split2'}:
+        component_fn=_split_components if kind=='split' else _split2_components
+        bound,mean,_=component_fn(model,s,delta,sl,smooth_tau)
         nominal=nominal_operator(model)
         eigmean=torch.linalg.eigvalsh((mean+mean.T)/2).min()
         eignom=torch.linalg.eigvalsh((nominal+nominal.T)/2).min()
@@ -219,8 +274,9 @@ def yield_margin(model, sigma, delta, leak_sigma=None, kind='split', smooth_tau=
     """Certified lower margin for split, Bernstein, and Gaussian-Taylor kinds."""
     s=float(sigma); sl=s if leak_sigma is None else float(leak_sigma)
     w,g=_nominal(model)
-    if kind=='split':
-        bound,mean,_=_split_components(model,s,delta,sl,smooth_tau)
+    if kind in {'split','split2'}:
+        component_fn=_split_components if kind=='split' else _split2_components
+        bound,mean,_=component_fn(model,s,delta,sl,smooth_tau)
         return torch.linalg.eigvalsh((mean+mean.T)/2).min()-bound
     if kind=='bernstein':
         t,_,center,*_=_bernstein_components(model,s,delta,sl,smooth_tau)

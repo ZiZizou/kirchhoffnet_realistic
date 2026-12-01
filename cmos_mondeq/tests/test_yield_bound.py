@@ -1,6 +1,7 @@
 import torch
+import math
 from cmos_mondeq.model import CMOSMonDEQ
-from cmos_mondeq.yield_bound import phi, yield_margin, variance_profile, empirical_yield
+from cmos_mondeq.yield_bound import phi, yield_margin, variance_profile, empirical_yield, _certified_rho, truncation_threshold
 
 
 def test_variance_profile_and_gradient():
@@ -69,3 +70,24 @@ def test_split_surrogate_gradients_and_certificate():
     measured = empirical_yield(m, .01, 1500, seed0=410)['yield']
     assert measured >= .95
 
+
+
+def test_split2_is_no_looser_and_certifies_empirical_yield():
+    for seed in range(2):
+        torch.manual_seed(120+seed)
+        m=CMOSMonDEQ(2,hidden_dim=3,margin=5.)
+        split=phi(m,.01,.05,kind='split')
+        split2=phi(m,.01,.05,kind='split2')
+        assert split2 <= split + 1e-6
+        assert yield_margin(m,.01,.05,kind='split2') > 0
+        measured=empirical_yield(m,.01,4000,seed0=8000+seed*5000)['yield']
+        assert measured >= .95
+
+
+def test_split2_certified_moment_radius_is_tight_and_below_b_over_three():
+    for sigma in (.069,.116,.2):
+        T=truncation_threshold(32,.01)
+        rho,b,_,upper,lower=_certified_rho(sigma,T)
+        assert rho < b/3
+        assert all(lo <= hi for lo,hi in zip(lower,upper))
+        assert len(upper)==38

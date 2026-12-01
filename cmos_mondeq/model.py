@@ -4,12 +4,34 @@ from torch import nn
 import torch.nn.functional as F
 from .solver import anderson
 
+def _inv_softplus(y):
+ """Inverse softplus with a float32-accurate fixed point (y >= 0)."""
+ y=max(float(y),1e-6)
+ raw=math.log(math.expm1(y)) if y<20. else y
+ for _ in range(4):
+  sp=max(raw,0.)+math.log1p(math.exp(-abs(raw)))
+  sig=1./(1.+math.exp(-raw))
+  raw=raw+(y-sp)/sig
+ return raw
+
 class CMOSMonDEQ(nn.Module):
-    """Hopfield/crossbar DEQ: F=-Gamma*u+W sigma(u)+Ux+b."""
-    def __init__(self,input_dim,hidden_dim=32,output_dim=1,margin=.1,gamma0=.5,s_max=1.,alpha=.01,low_rank=None,quantize_w=False,quantize_vref=False,mismatch_sigma=0.,output_compliance=False,xbar_bits=5,leak_mismatch_sigma=0.,readout='u',skip=False,input_scale=1.):
+    """Hopfield/crossbar DEQ: F=-Gamma*u+W sigma(u)+Ux+b.
+
+    ``learn_margin=True`` switches to per-unit learnable construction margins
+    ``m_i = margin_min + softplus(margin_raw_i)`` (initialised at ``margin``);
+    the crossbar then uses ``diag(g - m)`` and the certified operator becomes
+    ``diag(m) + a^T a``.  With ``learn_margin=False`` the model is unchanged
+    (bit-identical to the historical scalar-margin behaviour).
+    """
+    def __init__(self,input_dim,hidden_dim=32,output_dim=1,margin=.1,gamma0=.5,s_max=1.,alpha=.01,low_rank=None,quantize_w=False,quantize_vref=False,mismatch_sigma=0.,output_compliance=False,xbar_bits=5,leak_mismatch_sigma=0.,readout='u',skip=False,input_scale=1.,learn_margin=False,margin_min=0.):
         super().__init__(); self.n=hidden_dim; self.input_dim=input_dim; self.margin=float(margin); self.s_max=float(s_max); self.alpha=float(alpha); self.rank=low_rank
         self.readout_mode=readout; self.use_skip=bool(skip); self.input_scale=float(input_scale)
         self.quantize_w=quantize_w; self.quantize_vref=quantize_vref; self.xbar_bits=int(xbar_bits); self.mismatch_sigma=float(mismatch_sigma); self.leak_mismatch_sigma=float(leak_mismatch_sigma); self.output_compliance=output_compliance
+        # --- per-unit learnable margins (Algorithm 1 selective margin allocation)
+        self.learn_margin=bool(learn_margin); self.margin_min=float(margin_min)
+        if self.learn_margin:
+            init=max(self.margin-self.margin_min,0.)
+            self.margin_raw=nn.Parameter(torch.full((hidden_dim,),_inv_softplus(init)))
         self.gamma_raw=nn.Parameter(torch.full((hidden_dim,),math.log(math.expm1(gamma0))))
         r=hidden_dim if low_rank is None else min(int(low_rank),hidden_dim)
         self.a=nn.Parameter(torch.randn(r,hidden_dim)*.03); self.s=nn.Parameter(torch.randn(r,hidden_dim)*.03); self.q=nn.Parameter(torch.randn(r,hidden_dim)*.03) if low_rank is not None else None
@@ -21,6 +43,20 @@ class CMOSMonDEQ(nn.Module):
     def gamma(self):
         g=F.softplus(self.gamma_raw)+1e-5
         return g*self._leak_die if self._leak_die.numel() else g
+    @property
+    def margin_vector(self):
+        """Per-unit construction margin, shape (n,).
+
+        Scalar mode: a float64 tensor holding the exact scalar ``self.margin``
+        so that ``float(model.margin_vector.min()) == model.margin`` exactly.
+        Learn mode: ``margin_min + softplus(margin_raw)`` (differentiable).
+        """
+        if self.learn_margin:
+            return self.margin_min+F.softplus(self.margin_raw)
+        return torch.full((self.n,),float(self.margin),dtype=torch.float64)
+    def _margin_term(self):
+        """Value subtracted from gamma inside matrix(): float (scalar) or vector."""
+        return (self.margin_min+F.softplus(self.margin_raw)) if self.learn_margin else self.margin
     def clear_die(self):
         self._die=torch.empty(0,device=self.gamma_raw.device); self._leak_die=torch.empty(0,device=self.gamma_raw.device); self._die_seed=None
         self._u_die=self._readout_die=self._skip_die=self._offset_die=None
@@ -46,7 +82,7 @@ class CMOSMonDEQ(nn.Module):
         if offset_sigma: self._offset_die=float(offset_sigma)*torch.randn(self.n,generator=gen,device=dev,dtype=dtype)
         self._die_seed=int(seed)
     def matrix(self,training_draw=False):
-        g=F.softplus(self.gamma_raw)+1e-5; skew=self.s.T@self.q-self.q.T@self.s if self.q is not None else self.s-self.s.T; raw=torch.diag(g-self.margin)-self.a.T@self.a+skew; W=raw/self.s_max
+        g=F.softplus(self.gamma_raw)+1e-5; skew=self.s.T@self.q-self.q.T@self.s if self.q is not None else self.s-self.s.T; raw=torch.diag(g-self._margin_term())-self.a.T@self.a+skew; W=raw/self.s_max
         if self.quantize_w:
             levels=2**self.xbar_bits+1; scale=W.detach().abs().amax().clamp_min(1e-12); step=scale/((levels-1)//2)
             q=torch.round((W/step).clamp(-((levels-1)//2),((levels-1)//2)))*step; W=W+(q-W).detach()

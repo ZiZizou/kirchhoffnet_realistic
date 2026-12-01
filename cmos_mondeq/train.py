@@ -234,6 +234,10 @@ def build_parser():
  p.add_argument('--eval-max-iter',type=int,default=0,help='Newton iteration cap for the die evaluation (0 = use --max-iter)')
  p.add_argument('--eval-tol',type=float,default=0.,help='Newton tolerance for the die evaluation (0 = use --tol)')
  p.add_argument('--out-json',default=None,help='write the final summary JSON to this path')
+ # --- new: per-unit learnable margins (Algorithm 1 selective margin allocation)
+ p.add_argument('--learn-margin',action='store_true',help='learn a per-unit margin m_i=margin_min+softplus(raw_i)')
+ p.add_argument('--margin-min',type=float,default=0.,help='lower bound of the per-unit learnable margin')
+ p.add_argument('--margin-l1',type=float,default=0.,help='penalty lambda*mean(m_i) expressing that margin costs accuracy/bandwidth')
  return p
 
 def main(argv=None):
@@ -260,7 +264,7 @@ def main(argv=None):
    return 2*n + (r*n)*(3 if a.rank is not None else 2) + n*d+n + (n*(2 if a.readout=='uz' else 1))*out+out + (d*out if a.skip else 0)
   _,a.hidden,budget_count=min((abs(count_for(n)-a.target_params),n,count_for(n)) for n in range(1,2049))
   if abs(budget_count-a.target_params)>0.02*a.target_params: raise ValueError(f'No architecture at requested rank/readout/skip is within 2% of budget: nearest={budget_count}, target={a.target_params}')
- model=CMOSMonDEQ(d,a.hidden,out,margin=a.margin,gamma0=a.gamma0,alpha=a.alpha,input_scale=a.input_scale,low_rank=a.rank,readout=a.readout,skip=a.skip,quantize_w=a.quantize,mismatch_sigma=a.mismatch_sigma,output_compliance=a.compliance); opt=torch.optim.AdamW(model.parameters(),lr=a.lr,weight_decay=a.wd); sched=torch.optim.lr_scheduler.CosineAnnealingLR(opt,a.epochs); print(json.dumps({'parameter_count':parameter_count(model),'target_params':a.target_params,'hidden':a.hidden,'rank':a.rank,'readout':a.readout,'skip':a.skip,'dataset_fallback':fallback,'thread_count':a.threads}))
+ model=CMOSMonDEQ(d,a.hidden,out,margin=a.margin,gamma0=a.gamma0,alpha=a.alpha,input_scale=a.input_scale,low_rank=a.rank,readout=a.readout,skip=a.skip,quantize_w=a.quantize,mismatch_sigma=a.mismatch_sigma,output_compliance=a.compliance,learn_margin=a.learn_margin,margin_min=a.margin_min); opt=torch.optim.AdamW(model.parameters(),lr=a.lr,weight_decay=a.wd); sched=torch.optim.lr_scheduler.CosineAnnealingLR(opt,a.epochs); print(json.dumps({'parameter_count':parameter_count(model),'target_params':a.target_params,'hidden':a.hidden,'rank':a.rank,'readout':a.readout,'skip':a.skip,'dataset_fallback':fallback,'thread_count':a.threads}))
  use_yield=a.yield_lambda>0
  best=float('inf'); best_raw=float('inf'); best_epoch=-1; start_all=time.time(); max_caps=0; min_margin=float('inf'); curve=[]
  for epoch in range(a.epochs):
@@ -271,6 +275,9 @@ def main(argv=None):
    if use_yield and (batch_index % max(1,a.yield_every))==0:
     terms=yield_terms(model,a.yield_sigma,a.yield_delta,leak_sigma=a.yield_leak_sigma,kind=a.yield_kind,tau=a.yield_tau,alpha=a.yield_alpha,softplus_scale=a.yield_softplus_scale)
     loss=loss+a.yield_lambda*terms['penalty']
+   if a.margin_l1>0 and a.learn_margin:
+    # "margin costs accuracy/bandwidth": a soft cost on the mean per-unit margin.
+    loss=loss+a.margin_l1*model.margin_vector.mean()
    loss.backward(); losses.append(float(loss.detach()));
    for name,param in model.named_parameters():
     if param.grad is not None: gn[name]=gn.get(name,0.)+float(param.grad.norm())
@@ -281,6 +288,8 @@ def main(argv=None):
   sched.step(); model.eval()
   with torch.no_grad(): uz,vi=model.equilibrium(xv,a.tol,a.max_iter); pv=model.predict_from_state(uz,xv); valn=float((pv-yv).square().mean().sqrt()); valraw=float(rmse_raw(pv,yv,stats))
   cert=certificate(model); max_caps=max(max_caps,sum(caps)); min_margin=min(min_margin,float(cert['structural_margin_realized'])); record={'epoch':epoch,'train_loss':sum(losses)/max(1,len(losses)),'val_rmse_normalized':valn,'val_rmse_raw':valraw,'fwd_iters_mean':sum(fwd)/max(1,len(fwd)),'fwd_iters_max':max(fwd,default=0),'cap_hits':sum(caps),'max_residual':max(residual,default=0),'bwd_gmres_iters_mean':sum(bwd_it)/max(1,len(bwd_it)),'bwd_relative_residual':max(bwd_res,default=0),'structural_margin':cert['structural_margin_realized'],'grad_norms':gn,'sec_per_epoch':time.time()-start}
+  if a.learn_margin:
+   mv=model.margin_vector.detach(); record['margin_mean']=float(mv.mean()); record['margin_min']=float(mv.min()); record['margin_max']=float(mv.max())
   if use_yield:
    with torch.no_grad(): terms=yield_terms(model,a.yield_sigma,a.yield_delta,leak_sigma=a.yield_leak_sigma,kind=a.yield_kind,tau=a.yield_tau,alpha=a.yield_alpha,softplus_scale=a.yield_softplus_scale)
    record['train_huber']=sum(hubers)/max(1,len(hubers))
@@ -290,10 +299,13 @@ def main(argv=None):
   curve.append({k:v for k,v in record.items() if k!='grad_norms'})
   print(json.dumps(record),flush=True)
   if valn<best:
-   best=valn; best_raw=valraw; best_epoch=epoch; torch.save({'model':model.state_dict(),'args':vars(a),'model_config':{'input_dim':d,'hidden_dim':a.hidden,'output_dim':out,'margin':a.margin,'gamma0':a.gamma0,'alpha':a.alpha,'input_scale':a.input_scale,'low_rank':a.rank,'readout':a.readout,'skip':a.skip,'quantize_w':a.quantize,'mismatch_sigma':a.mismatch_sigma,'output_compliance':a.compliance},'best_val_rmse_normalized':best,'best_val_rmse_raw':best_raw,'best_epoch':epoch},a.checkpoint)
+   best=valn; best_raw=valraw; best_epoch=epoch; torch.save({'model':model.state_dict(),'args':vars(a),'model_config':{'input_dim':d,'hidden_dim':a.hidden,'output_dim':out,'margin':a.margin,'gamma0':a.gamma0,'alpha':a.alpha,'input_scale':a.input_scale,'low_rank':a.rank,'readout':a.readout,'skip':a.skip,'quantize_w':a.quantize,'mismatch_sigma':a.mismatch_sigma,'output_compliance':a.compliance,'learn_margin':a.learn_margin,'margin_min':a.margin_min},'best_val_rmse_normalized':best,'best_val_rmse_raw':best_raw,'best_epoch':epoch},a.checkpoint)
  elapsed=time.time()-start_all; ckpt=torch.load(a.checkpoint,map_location=xt.device,weights_only=False); model.load_state_dict(ckpt['model']); model.eval()
  with torch.no_grad(): z,ti=model.equilibrium(xtest,a.tol,a.max_iter); pt=model.predict_from_state(z,xtest); testn=float((pt-ytest).square().mean().sqrt()); testraw=float(rmse_raw(pt,ytest,stats))
  summary={'args':vars(a),'parameter_count':parameter_count(model),'best_val_rmse_normalized':best,'best_val_rmse_raw':best_raw,'best_epoch':best_epoch,'test_rmse_normalized':testn,'test_rmse_raw':testraw,'wall_time_sec':elapsed,'max_cap_hits':max_caps,'min_structural_margin':min_margin}
+ if a.learn_margin:
+  mv=model.margin_vector.detach()
+  summary['margin_allocation']={'min':float(mv.min()),'mean':float(mv.mean()),'max':float(mv.max()),'margin_min':float(a.margin_min),'per_unit':[float(v) for v in mv]}
  # out-of-distribution test split (heat1d ships one)
  if 'x_test_ood' in data or 'X_test_ood' in data:
   xo=pick('x_test_ood','X_test_ood'); yo=pick('y_test_ood','y_test_ood')

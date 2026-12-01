@@ -3,25 +3,26 @@
 
 Reads every ``runs/pareto/<name>.json`` produced by ``runs/pareto/launch.py``,
 recomputes the yield certificates *post hoc* from the saved checkpoints (for
-every bound kind that ``cmos_mondeq/yield_bound`` offers at aggregation time),
-and writes
+every bound kind requested on the command line) and writes
 
-  * ``runs/pareto/summary.json``   - the machine-readable aggregate
-  * ``runs/pareto/pareto_<dataset>.png`` - one figure per dataset
+  * ``runs/pareto/summary.json``      - the machine-readable aggregate
+  * ``runs/pareto/pareto_<ds>.png``   - nominal test RMSE vs empirical yield
+  * ``runs/pareto/pareto_refit_<ds>.png`` - die-mean RMSE (after readout refit)
 
-Figure layout (2 rows x 4 columns, one column per mismatch sigma):
-  row 0: nominal test RMSE vs empirical 1000-die stability yield
-  row 1: die-mean test RMSE before / after the per-die readout refit vs yield
-Arm U (uniform scalar margin) is a line over the margin; arm Y (learnable
-per-unit margin + yield certificate) is a scatter of points.  Error bars are
-the population std over the seeds.
+Conventions used throughout (see ``cmos_mondeq/yield_bound.py``):
+
+* ``phi(model, sigma, delta, kind)``            -> Phi, the certified perturbation threshold
+* ``yield_margin(model, sigma, delta, kind)``    -> lambda_min(M_bar) - Phi, the certificate
+                                                     slack; the model is CERTIFIED iff this
+                                                     is > 0 (Theorem 1 in
+                                                     ``docs/icml_mondeq/theory_thm1.md``).
+* the empirical yield is the fraction of the 1000 dies with lambda_min(M_die) > 0.
 """
 import argparse
 import json
 import os
-import re
 import sys
-import traceback
+import time
 from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
@@ -34,8 +35,12 @@ CKPT_DIR = os.path.join(RUN_DIR, 'ckpt')
 
 SIGMAS = [0.07, 0.116, 0.15, 0.20]
 DELTAS = [0.05, 0.01, 0.001]
-NON_CERTIFIED = {'proxy', 'bvh'}
-PREFERRED_KINDS = ['split', 'gaussian_taylor', 'worstcase_spectral']
+KINDS = ['split2', 'split', 'gaussian_taylor', 'worstcase_spectral']
+CERT_KIND = 'split2'          # the rigorous + tighter certificate family
+PHASE_DELTA = 0.01            # delta used for the phase-transition prediction
+CANONICAL_DELTA = 0.01        # delta used to flag certified points for arm U
+MGRID = [0.0, 0.25, 0.5, 0.75, 1.25]   # hypothetical margins for the root search
+JIT = 0.012                            # horizontal jitter for the arm-Y markers
 
 # MLP references (bench/README.md, n=32 rows; test RMSE raw, mean of seeds 0-2)
 MLP_REFERENCE = {
@@ -54,39 +59,48 @@ MLP_REFERENCE = {
 }
 
 
-def discover_kinds():
-    """Every bound kind that yield_bound offers right now (including new ones)."""
-    kinds = set(['split', 'bernstein', 'gaussian_taylor', 'worstcase_spectral',
-                 'worstcase_frobenius', 'proxy', 'bvh'])
+# --------------------------------------------------------------------- helpers
+def _ms(vals):
+    vals = [float(v) for v in vals if v is not None and np.isfinite(v)]
+    if not vals:
+        return {'mean': None, 'std': None, 'n': 0, 'per_seed': []}
+    return {'mean': float(np.mean(vals)), 'std': float(np.std(vals, ddof=0)),
+            'n': len(vals), 'per_seed': vals}
+
+
+def _pearson(a, b):
+    a = np.asarray(a, dtype=float)
+    b = np.asarray(b, dtype=float)
+    if len(a) < 3 or a.std() < 1e-12 or b.std() < 1e-12:
+        return None
+    return float(np.corrcoef(a, b)[0, 1])
+
+
+def _spearman(a, b):
     try:
-        import inspect
-        import re as _re
-        from cmos_mondeq import yield_bound as yb
-        src = inspect.getsource(yb)
-        for m in _re.finditer(r"allowed\s*=\s*\{([^}]*)\}", src):
-            kinds |= set(_re.findall(r"['\"]([A-Za-z_][A-Za-z0-9_]*)['\"]", m.group(1)))
-        for _name, obj in vars(yb).items():
-            if _name.startswith('_') or not isinstance(obj, dict):
-                continue
-            for k in obj:
-                if isinstance(k, str) and re.match(r'^[a-z][a-z0-9_]*$', k):
-                    kinds.add(k)
+        from scipy.stats import spearmanr
+        a = np.asarray(a, dtype=float)
+        b = np.asarray(b, dtype=float)
+        if len(a) < 3 or a.std() < 1e-12 or b.std() < 1e-12:
+            return None
+        return float(spearmanr(a, b).statistic)
     except Exception:
-        pass
-    kinds = sorted(k for k in kinds if re.match(r'^[a-z][a-z0-9_]*$', k))
-    return kinds
+        return None
 
 
-def _load_model(ckpt_path):
+def _fmt_cfg(r):
+    if r['arm'] == 'U':
+        return 'm%g' % r['margin']
+    return 'd%g_l%g' % (r['yield_delta'], r['yield_lambda'])
+
+
+# ------------------------------------------------------------------ checkpoint
+def _load_model(path):
     import inspect
     import torch
     from cmos_mondeq.model import CMOSMonDEQ
-    ck = torch.load(ckpt_path, map_location='cpu', weights_only=False)
+    ck = torch.load(path, map_location='cpu', weights_only=False)
     cfg = dict(ck.get('model_config') or {})
-    cfg.setdefault('learn_margin', False)
-    cfg.setdefault('margin_min', 0.0)
-    # keep only keys the constructor accepts (older/newer checkpoints may carry
-    # extra training-only entries)
     allowed = set(inspect.signature(CMOSMonDEQ.__init__).parameters)
     cfg = {k: v for k, v in cfg.items() if k in allowed}
     model = CMOSMonDEQ(**cfg)
@@ -95,11 +109,39 @@ def _load_model(ckpt_path):
     return model, ck
 
 
+def _diag_gauss_root(model, sigma, delta, margin_grid=None):
+    """Diagonal-only Gaussian prediction of the required margin.
+
+    ``m* ~ z * sigma * max_i sqrt(gamma_i^2 + (s_max W_ii)^2)`` (the linearised
+    diagonal deviation of Theorem 1, with the union-bound quantile
+    ``z = Phi^{-1}(1 - delta/n)`` used by the repo's own differentiable
+    surrogate in ``yield_bound._split_components``).  ``W_ii`` depends on the
+    margin (W_ii = (gamma - m - (a^T a)_ii) / s_max), so the equation is solved
+    by a damped fixed-point iteration.
+    """
+    import torch
+    from cmos_mondeq import yield_bound as yb
+    w, g = yb._nominal(model)
+    n = model.n
+    smax = float(model.s_max)
+    ataa = (model.a.detach().double().T @ model.a.detach().double())
+    gam = g.detach().cpu().numpy()
+    z = float(__import__('scipy.special', fromlist=['ndtri']).ndtri(1.0 - delta / n))
+    m = 0.0
+    for _ in range(60):
+        sw = gam - m - ataa.diagonal().cpu().numpy()      # s_max * W_ii(m)
+        r = float(np.sqrt(np.max(gam ** 2 + sw ** 2)))
+        m_new = z * float(sigma) * r
+        m = 0.5 * m + 0.5 * m_new
+    return {'m_star': float(m), 'z': z, 'sigma': float(sigma), 'delta': float(delta)}
+
+
 def cert_worker(name):
-    """Post-hoc certificates + margin allocation for one checkpoint."""
+    """Post-hoc certificates + allocation + phase analysis for one checkpoint."""
     import torch
     torch.set_num_threads(1)
-    out = {'name': name, 'certificates': {}, 'allocation': {}, 'errors': []}
+    out = {'name': name, 'cert_slack': {}, 'phi': {}, 'allocation': {}, 'phase': {},
+           'errors': []}
     path = os.path.join(CKPT_DIR, name + '.pt')
     try:
         model, ck = _load_model(path)
@@ -107,47 +149,124 @@ def cert_worker(name):
         out['errors'].append('load: %s' % exc)
         return out
     from cmos_mondeq import yield_bound as yb
-    for kind in discover_kinds():
-        out['certificates'][kind] = {}
-        for sigma in SIGMAS:
-            for delta in DELTAS:
-                key = '%g|%g' % (sigma, delta)
-                try:
-                    m = yb.yield_margin(model, sigma, delta, leak_sigma=sigma, kind=kind)
-                    out['certificates'][kind][key] = float(m)
-                except Exception as exc:
-                    out['certificates'][kind][key] = None
-                    out['errors'].append('%s s=%g d=%g: %s' % (kind, sigma, delta, exc))
     with torch.no_grad():
+        for kind in KINDS:
+            out['cert_slack'][kind] = {}
+            out['phi'][kind] = {}
+            for sigma in SIGMAS:
+                for delta in DELTAS:
+                    key = '%g|%g' % (sigma, delta)
+                    try:
+                        out['cert_slack'][kind][key] = float(
+                            yb.yield_margin(model, sigma, delta, leak_sigma=sigma, kind=kind))
+                    except Exception as exc:
+                        out['cert_slack'][kind][key] = None
+                        out['errors'].append('%s s=%g d=%g: %s' % (kind, sigma, delta, exc))
+                    try:
+                        out['phi'][kind][key] = float(
+                            yb.phi(model, sigma, delta, leak_sigma=sigma, kind=kind))
+                    except Exception as exc:
+                        out['phi'][kind][key] = None
+
+        # ---------------- allocation / operator statistics
         mv = model.margin_vector.detach().double()
-        g = model.gamma.detach().double()
+        g = (torch.nn.functional.softplus(model.gamma_raw) + 1e-5).detach().double()
         W = model.matrix().detach().double()
-        diag = torch.diagonal(W)
-        out['allocation'] = {
+        smax = float(model.s_max)
+        diag_w = torch.diagonal(W).cpu().numpy()
+        diag_g = g.cpu().numpy()
+        nom = yb.nominal_operator(model)
+        lam_nom = float(torch.linalg.eigvalsh((nom + nom.T) / 2).min())
+        ataa = (model.a.detach().double().T @ model.a.detach().double())
+        ataa_ii = torch.diagonal(ataa).cpu().numpy()
+        mv_np = mv.cpu().numpy()
+        alloc = {
+            'learn_margin': bool(getattr(model, 'learn_margin', False)),
             'margin_min': float(mv.min()), 'margin_mean': float(mv.mean()),
             'margin_max': float(mv.max()), 'margin_std': float(mv.std(unbiased=False)),
-            'margin_per_unit': [float(x) for x in mv],
-            'gamma_min': float(g.min()), 'gamma_mean': float(g.mean()), 'gamma_max': float(g.max()),
-            'wii_abs_mean': float(diag.abs().mean()), 'wii_abs_max': float(diag.abs().max()),
-            'learn_margin': bool(getattr(model, 'learn_margin', False)),
+            'margin_cv': float(mv.std(unbiased=False) / mv.mean()) if float(mv.mean()) > 0 else None,
             'margin_min_floor': float(getattr(model, 'margin_min', 0.0)),
+            'gamma_min': float(g.min()), 'gamma_mean': float(g.mean()),
+            'gamma_max': float(g.max()), 'gamma_std': float(g.std(unbiased=False)),
+            'wii_abs_mean': float(np.abs(diag_w).mean()),
+            'wii_abs_max': float(np.abs(diag_w).max()),
+            'wii_abs_min': float(np.abs(diag_w).min()),
+            'swii_abs_mean': float(smax * np.abs(diag_w).mean()),
+            'swii_abs_max': float(smax * np.abs(diag_w).max()),
+            'lam_min_nominal': lam_nom,
+            'lam_min_ataa': float(torch.linalg.eigvalsh(ataa).min()),
+            's_max': smax,
+            'per_unit': {'m': mv_np.tolist(), 'gamma': diag_g.tolist(),
+                         'wii': diag_w.tolist(), 'ataa_ii': ataa_ii.tolist()},
         }
+        # selectivity: is the learned margin correlated with the mismatch drivers?
+        ratio = np.abs(diag_g / np.where(np.abs(diag_w) < 1e-12, np.nan, diag_w))
+        with np.errstate(invalid='ignore'):
+            ratio_c = np.nan_to_num(ratio, nan=0.0, posinf=0.0)
+        alloc['corr'] = {
+            'm_vs_gamma': _pearson(mv_np, diag_g),
+            'm_vs_abswii': _pearson(mv_np, np.abs(diag_w)),
+            'm_vs_gamma_over_abswii': _pearson(mv_np, ratio_c),
+            'm_vs_ataa_ii': _pearson(mv_np, ataa_ii),
+            'abswii_vs_gamma': _pearson(np.abs(diag_w), diag_g),
+            'spearman_m_vs_gamma': _spearman(mv_np, diag_g),
+            'spearman_m_vs_abswii': _spearman(mv_np, np.abs(diag_w)),
+            'spearman_m_vs_gamma_over_abswii': _spearman(mv_np, ratio_c),
+        }
+        # per-unit diagonal-only Gaussian requirement (arm Y: per-unit margin)
+        try:
+            dg = _diag_gauss_root(model, 0.116, PHASE_DELTA)
+            alloc['diag_gauss_m_star_0.116'] = dg['m_star']
+            alloc['diag_gauss_z'] = dg['z']
+        except Exception as exc:
+            out['errors'].append('diag_gauss: %s' % exc)
+        out['allocation'] = alloc
+
+        # ---------------- phase analysis (uniform-margin arm only)
+        if not getattr(model, 'learn_margin', False):
+            orig = float(model.margin)
+            for sigma in SIGMAS:
+                rec = {}
+                # split2 certificate root over a hypothetical margin
+                curve = []
+                for mg in MGRID:
+                    model.margin = float(mg)
+                    try:
+                        s = float(yb.yield_margin(model, sigma, PHASE_DELTA,
+                                                  leak_sigma=sigma, kind=CERT_KIND))
+                    except Exception as exc:
+                        s = None
+                        out['errors'].append('phase s=%g m=%g: %s' % (sigma, mg, exc))
+                    curve.append([mg, s])
+                rec['split2_curve'] = curve
+                xs = [c[0] for c in curve if c[1] is not None]
+                ys = [c[1] for c in curve if c[1] is not None]
+                root = None
+                if len(xs) >= 2:
+                    if ys[0] > 0:
+                        root = 0.0
+                    elif ys[-1] > 0:
+                        for i in range(len(xs) - 1):
+                            if ys[i] <= 0 < ys[i + 1]:
+                                t = (0 - ys[i]) / (ys[i + 1] - ys[i])
+                                root = xs[i] + t * (xs[i + 1] - xs[i])
+                                break
+                rec['split2_m_star'] = root
+                rec['split2_m_star_max_grid'] = MGRID[-1]
+                try:
+                    rec['diag_gauss_m_star'] = _diag_gauss_root(model, sigma, PHASE_DELTA)['m_star']
+                except Exception:
+                    rec['diag_gauss_m_star'] = None
+                model.margin = orig
+                out['phase']['%g' % sigma] = rec
     return out
 
 
-def _get(d, *keys, default=None):
-    for k in keys:
-        if isinstance(d, dict) and k in d and d[k] is not None:
-            return d[k]
-    return default
-
-
+# ------------------------------------------------------------------ run json IO
 def collect_runs():
-    """Load every finished run json + its post-hoc certificate record."""
     runs = []
-    certs = {}
     if not os.path.isdir(RUN_DIR):
-        return runs, certs
+        return runs
     for fn in sorted(os.listdir(RUN_DIR)):
         if not fn.endswith('.json') or fn in ('summary.json', 'jobs.json'):
             continue
@@ -166,17 +285,17 @@ def collect_runs():
             'margin': a.get('margin'), 'learn_margin': bool(a.get('learn_margin', False)),
             'margin_min': a.get('margin_min', 0.0), 'margin_l1': a.get('margin_l1', 0.0),
             'yield_lambda': a.get('yield_lambda', 0.0), 'yield_delta': a.get('yield_delta'),
-            'yield_kind': a.get('yield_kind'),
-            'lr': a.get('lr'), 'epochs': a.get('epochs'),
+            'yield_kind': a.get('yield_kind'), 'lr': a.get('lr'), 'epochs': a.get('epochs'),
             'test_rmse_normalized': s.get('test_rmse_normalized'),
             'test_rmse_raw': s.get('test_rmse_raw'),
             'best_val_rmse_normalized': s.get('best_val_rmse_normalized'),
             'wall_time_sec': s.get('wall_time_sec'),
-            'per_sigma': {}, 'certificates': {}, 'allocation': {},
+            'margin_allocation_train': s.get('margin_allocation'),
+            'per_sigma': {},
         }
         de = s.get('die_evaluation') or {}
         for sg in SIGMAS:
-            e = de.get('%g' % sg) or de.get(str(sg))
+            e = de.get('%g' % sg)
             if e is None:
                 continue
             rec['per_sigma']['%g' % sg] = {
@@ -184,279 +303,593 @@ def collect_runs():
                 'n_stable': e.get('n_stable'), 'n_dies': e.get('n_dies'),
                 'lambda_min_median': e.get('lambda_min_median'),
                 'lambda_min_q05': e.get('lambda_min_q05'),
-                'rmse_all_mean': _get(e, 'rmse_normalized_all', default={}).get('mean'),
-                'rmse_stable_mean': _get(e, 'rmse_normalized_stable', default={}).get('mean'),
-                'rmse_raw_all_mean': _get(e, 'rmse_raw_all', default={}).get('mean'),
-                'refit_rmse_all_mean': _get(e, 'refit_rmse_normalized_all', default={}).get('mean'),
-                'refit_rmse_stable_mean': _get(e, 'refit_rmse_normalized_stable', default={}).get('mean'),
-                'refit_rmse_raw_all_mean': _get(e, 'refit_rmse_raw_all', default={}).get('mean'),
+                'lambda_min_mean': e.get('lambda_min_mean'),
+                'rmse_all_mean': (e.get('rmse_normalized_all') or {}).get('mean'),
+                'rmse_all_median': (e.get('rmse_normalized_all') or {}).get('median'),
+                'rmse_stable_mean': (e.get('rmse_normalized_stable') or {}).get('mean'),
+                'rmse_raw_all_mean': (e.get('rmse_raw_all') or {}).get('mean'),
+                'rmse_raw_stable_mean': (e.get('rmse_raw_stable') or {}).get('mean'),
+                'refit_rmse_all_mean': (e.get('refit_rmse_normalized_all') or {}).get('mean'),
+                'refit_rmse_stable_mean': (e.get('refit_rmse_normalized_stable') or {}).get('mean'),
+                'refit_rmse_raw_all_mean': (e.get('refit_rmse_raw_all') or {}).get('mean'),
+                'refit_rmse_raw_stable_mean': (e.get('refit_rmse_raw_stable') or {}).get('mean'),
                 'cap_hit_samples': e.get('cap_hit_samples'),
                 'nonconverged_samples': e.get('nonconverged_samples'),
                 'in_run_certified': e.get('certified'),
             }
         runs.append(rec)
-        certs[name] = os.path.join(CKPT_DIR, name + '.pt')
-    return runs, certs
+    return runs
 
 
-def _ms(vals):
-    vals = [v for v in vals if v is not None and np.isfinite(v)]
-    if not vals:
-        return {'mean': None, 'std': None, 'n': 0, 'per_seed': []}
-    return {'mean': float(np.mean(vals)), 'std': float(np.std(vals)), 'n': len(vals),
-            'per_seed': [float(v) for v in vals]}
-
-
+# ------------------------------------------------------------------- grouping
 def group(runs):
-    """Group runs by (dataset, arm, config) and aggregate over the seeds."""
-    out = {}
+    groups = {}
     for r in runs:
-        ds = r['dataset']
-        arm = r['arm']
-        if arm == 'U':
-            cfg = 'm%g' % r['margin']
-        else:
-            cfg = 'd%g_l%g' % (r['yield_delta'], r['yield_lambda'])
-        key = (ds, arm, cfg)
-        g = out.setdefault(key, {'dataset': ds, 'arm': arm, 'config': cfg, 'runs': [],
-                                  'margin': r['margin'], 'yield_delta': r['yield_delta'],
-                                  'yield_lambda': r['yield_lambda'], 'learn_margin': r['learn_margin']})
+        key = (r['dataset'], r['arm'], _fmt_cfg(r))
+        g = groups.setdefault(key, {
+            'dataset': r['dataset'], 'arm': r['arm'], 'config': _fmt_cfg(r),
+            'margin': r['margin'], 'yield_delta': r['yield_delta'],
+            'yield_lambda': r['yield_lambda'], 'learn_margin': r['learn_margin'],
+            'margin_min': r['margin_min'], 'margin_l1': r['margin_l1'],
+            'runs': []})
         g['runs'].append(r)
-    for key, g in out.items():
-        rs = g['runs']
+    for key, g in groups.items():
+        rs = sorted(g['runs'], key=lambda r: r['seed'])
         g['n_seeds'] = len(rs)
         g['test_rmse_normalized'] = _ms([r['test_rmse_normalized'] for r in rs])
         g['test_rmse_raw'] = _ms([r['test_rmse_raw'] for r in rs])
         g['per_sigma'] = {}
         for sg in SIGMAS:
             k = '%g' % sg
-            e = {'empirical_yield': _ms([r['per_sigma'].get(k, {}).get('empirical_yield') for r in rs]),
-                 'lambda_min_median': _ms([r['per_sigma'].get(k, {}).get('lambda_min_median') for r in rs]),
-                 'rmse_all_mean': _ms([r['per_sigma'].get(k, {}).get('rmse_all_mean') for r in rs]),
-                 'rmse_stable_mean': _ms([r['per_sigma'].get(k, {}).get('rmse_stable_mean') for r in rs]),
-                 'refit_rmse_all_mean': _ms([r['per_sigma'].get(k, {}).get('refit_rmse_all_mean') for r in rs]),
-                 'refit_rmse_stable_mean': _ms([r['per_sigma'].get(k, {}).get('refit_rmse_stable_mean') for r in rs])}
+            e = {}
+            for field in ('empirical_yield', 'lambda_min_median', 'rmse_all_mean',
+                          'rmse_stable_mean', 'rmse_raw_all_mean', 'refit_rmse_all_mean',
+                          'refit_rmse_stable_mean', 'refit_rmse_raw_all_mean',
+                          'refit_rmse_raw_stable_mean'):
+                e[field] = _ms([r['per_sigma'].get(k, {}).get(field) for r in rs])
             g['per_sigma'][k] = e
-        # post-hoc certificates (mean/std over seeds) per kind
-        g['certificates'] = {}
-        for kind, per in (g.get('_certs') or {}).items():
-            pass
+    return groups
+
+
+def attach(groups, cert_map):
+    """Attach the per-seed post-hoc certificate / allocation records to groups."""
+    for key, g in groups.items():
+        rs = sorted(g['runs'], key=lambda r: r['seed'])
+        g['cert_slack'] = {}
+        g['phi'] = {}
+        for kind in KINDS:
+            sl, ph = {}, {}
+            for sigma in SIGMAS:
+                for delta in DELTAS:
+                    k = '%g|%g' % (sigma, delta)
+                    sl[k] = _ms([(cert_map.get(r['name']) or {}).get('cert_slack', {})
+                                 .get(kind, {}).get(k) for r in rs])
+                    ph[k] = _ms([(cert_map.get(r['name']) or {}).get('phi', {})
+                                 .get(kind, {}).get(k) for r in rs])
+                    sl[k]['n_certified'] = int(sum(
+                        1 for v in sl[k]['per_seed'] if v is not None and v > 0))
+                    sl[k]['certified_all'] = bool(sl[k]['n'] and
+                                                 sl[k]['n_certified'] == sl[k]['n'])
+            g['cert_slack'][kind] = sl
+            g['phi'][kind] = ph
+        alloc_fields = ('margin_min', 'margin_mean', 'margin_max', 'margin_std', 'margin_cv',
+                        'gamma_min', 'gamma_mean', 'gamma_max', 'gamma_std',
+                        'wii_abs_mean', 'wii_abs_max', 'wii_abs_min',
+                        'swii_abs_mean', 'swii_abs_max',
+                        'lam_min_nominal', 'lam_min_ataa', 'diag_gauss_m_star_0.116')
+        alloc = {}
+        for f in alloc_fields:
+            alloc[f] = _ms([((cert_map.get(r['name']) or {}).get('allocation') or {}).get(f)
+                            for r in rs])
+        corr_keys = ('m_vs_gamma', 'm_vs_abswii', 'm_vs_gamma_over_abswii', 'm_vs_ataa_ii',
+                     'abswii_vs_gamma', 'spearman_m_vs_gamma', 'spearman_m_vs_abswii',
+                     'spearman_m_vs_gamma_over_abswii')
+        for f in corr_keys:
+            alloc[f] = _ms([((cert_map.get(r['name']) or {}).get('allocation') or {})
+                            .get('corr', {}).get(f) for r in rs])
+        alloc['learn_margin'] = bool(getattr(cert_map.get(rs[0]['name']) or {}, 'allocation', {})
+                                     .get('learn_margin', False))
+        alloc['per_unit'] = [((cert_map.get(r['name']) or {}).get('allocation') or {})
+                             .get('per_unit') for r in rs]
+        g['allocation'] = alloc
+        # phase analysis (arm U only)
+        ph = {}
+        for sigma in SIGMAS:
+            k = '%g' % sigma
+            ph[k] = {
+                'split2_m_star': _ms([((cert_map.get(r['name']) or {}).get('phase') or {})
+                                      .get(k, {}).get('split2_m_star') for r in rs]),
+                'diag_gauss_m_star': _ms([((cert_map.get(r['name']) or {}).get('phase') or {})
+                                          .get(k, {}).get('diag_gauss_m_star') for r in rs]),
+            }
+        g['phase'] = ph
+
+
+# ------------------------------------------------------------------- analyses
+def selectivity_analysis(D, sigma=0.116, delta=0.01):
+    """Is the learned per-unit margin *selective*?
+
+    For every unit we form the diagonal-only Gaussian requirement of Theorem 1,
+
+        r_i = z * sigma * sqrt(gamma_i^2 + (s_max W_ii)^2),   z = Phi^{-1}(1-delta/n)
+
+    (the same expression the repo's differentiable surrogate uses, with the
+    union-bound quantile over the n diagonal coordinates) and compare it with
+    the learned margin m_i.
+    """
+    from scipy.stats import spearmanr
+    from scipy.special import ndtri
+    n = 32
+    z = float(ndtri(1.0 - delta / n))
+    out = {'z': z, 'sigma': sigma, 'delta': delta}
+    for arm in ('U', 'Y'):
+        rows = []
+        for g in D.get('groups', []):
+            if g['arm'] != arm:
+                continue
+            for pu in (g.get('allocation') or {}).get('per_unit') or []:
+                if not pu:
+                    continue
+                rows.append((np.asarray(pu['m'], float), np.asarray(pu['gamma'], float),
+                             np.asarray(pu['wii'], float), np.asarray(pu['ataa_ii'], float)))
+        rec = {'n_runs': len(rows)}
+        if not rows:
+            out[arm] = rec
+            continue
+        m_all = np.concatenate([r[0] for r in rows])
+        g_all = np.concatenate([r[1] for r in rows])
+        w_all = np.concatenate([np.abs(r[2]) for r in rows])
+        a_all = np.concatenate([r[3] for r in rows])
+        r_all = z * sigma * np.sqrt(g_all ** 2 + w_all ** 2)
+        rec.update({
+            'margin_min': float(m_all.min()), 'margin_mean': float(m_all.mean()),
+            'margin_max': float(m_all.max()),
+            'margin_rel_min': float(m_all.min() / m_all.mean()),
+            'margin_rel_max': float(m_all.max() / m_all.mean()),
+            'gamma_mean': float(g_all.mean()), 'gamma_max': float(g_all.max()),
+            'wii_abs_mean': float(w_all.mean()), 'wii_abs_max': float(w_all.max()),
+            'r_mean': float(r_all.mean()), 'r_min': float(r_all.min()),
+            'r_max': float(r_all.max()),
+            'frac_units_m_ge_r': float(np.mean(m_all >= r_all)),
+            'median_m_over_r': float(np.median(m_all / np.maximum(r_all, 1e-12))),
+        })
+        if float(m_all.std()) > 1e-12:
+            rec['corr_m_r'] = float(np.corrcoef(m_all, r_all)[0, 1])
+            rec['spearman_m_r'] = float(spearmanr(m_all, r_all).statistic)
+            rec['corr_m_gamma'] = float(np.corrcoef(m_all, g_all)[0, 1])
+            rec['corr_m_abswii'] = float(np.corrcoef(m_all, w_all)[0, 1])
+            rec['corr_m_ataa'] = float(np.corrcoef(m_all, a_all)[0, 1])
+            rec['spearman_m_gamma'] = float(spearmanr(m_all, g_all).statistic)
+            rec['spearman_m_abswii'] = float(spearmanr(m_all, w_all).statistic)
+            cm, sm, cg, cw, ca = [], [], [], [], []
+            for m, gam, wii, at in rows:
+                if m.std() <= 1e-12:
+                    continue
+                r = z * sigma * np.sqrt(gam ** 2 + np.abs(wii) ** 2)
+                if r.std() > 1e-12:
+                    cm.append(float(np.corrcoef(m, r)[0, 1]))
+                    sm.append(float(spearmanr(m, r).statistic))
+                cg.append(float(np.corrcoef(m, gam)[0, 1]))
+                cw.append(float(np.corrcoef(m, np.abs(wii))[0, 1]))
+                ca.append(float(np.corrcoef(m, at)[0, 1]))
+            rec['corr_m_r_per_run_mean'] = float(np.mean(cm)) if cm else None
+            rec['spearman_m_r_per_run_mean'] = float(np.mean(sm)) if sm else None
+            rec['corr_m_gamma_per_run_mean'] = float(np.mean(cg)) if cg else None
+            rec['corr_m_abswii_per_run_mean'] = float(np.mean(cw)) if cw else None
+            rec['corr_m_ataa_per_run_mean'] = float(np.mean(ca)) if ca else None
+        out[arm] = rec
     return out
 
 
-def attach_certificates(groups, cert_map):
-    """Fill group['certificates'] from the per-run post-hoc certificate records."""
-    for key, g in groups.items():
-        kinds = {}
-        for r in g['runs']:
-            c = cert_map.get(r['name']) or {}
-            for kind, per in (c.get('certificates') or {}).items():
-                kinds.setdefault(kind, {})
-                for k, v in per.items():
-                    kinds[kind].setdefault(k, []).append(v)
-        out = {}
-        for kind, per in kinds.items():
-            out[kind] = {k: _ms(v) for k, v in per.items()}
-        g['certificates'] = out
-        alloc = {}
-        for r in g['runs']:
-            a = (cert_map.get(r['name']) or {}).get('allocation') or {}
-            for k, v in a.items():
-                if k == 'margin_per_unit':
-                    continue
-                alloc.setdefault(k, []).append(v)
-        g['allocation'] = {k: _ms(v) for k, v in alloc.items()}
-        g['allocation']['margin_per_unit'] = [
-            (cert_map.get(r['name']) or {}).get('allocation', {}).get('margin_per_unit') for r in g['runs']]
-
-
-def best_at_yield(groups, ds, arm, sigma=0.116, thresh=0.99):
-    """Best (lowest) nominal test RMSE among configs whose mean empirical yield >= thresh."""
+def best_at_yield(groups, ds, arm, sigma, thresh=0.99):
     cands = []
-    for key, g in groups.items():
+    for g in groups.values():
         if g['dataset'] != ds or g['arm'] != arm:
             continue
         y = g['per_sigma']['%g' % sigma]['empirical_yield']['mean']
-        rm = g['test_rmse_normalized']['mean']
+        rm = g['test_rmse_raw']['mean']
+        rn = g['test_rmse_normalized']['mean']
         if y is None or rm is None:
             continue
         if y >= thresh:
-            cands.append((rm, g['config'], y, g['test_rmse_normalized']['std']))
+            cands.append({'config': g['config'], 'margin': g['margin'],
+                          'yield_delta': g['yield_delta'], 'yield_lambda': g['yield_lambda'],
+                          'test_rmse_raw': rm, 'test_rmse_raw_std': g['test_rmse_raw']['std'],
+                          'test_rmse_normalized': rn,
+                          'test_rmse_normalized_std': g['test_rmse_normalized']['std'],
+                          'empirical_yield': y})
     if not cands:
         return None
-    cands.sort()
-    rm, cfg, y, sd = cands[0]
-    return {'config': cfg, 'test_rmse_normalized': rm, 'test_rmse_normalized_std': sd,
-            'empirical_yield': y}
+    cands.sort(key=lambda c: c['test_rmse_raw'])
+    return cands[0]
 
 
-def pareto_front(groups, ds, arm, sigma=0.116):
-    """Configs on the (yield, -RMSE) Pareto front (higher yield AND lower RMSE)."""
-    pts = []
-    for key, g in groups.items():
+def certified_configs(groups, ds, arm, sigma, delta, kind=CERT_KIND):
+    """Configs whose post-hoc certificate slack is > 0 at (sigma, delta)."""
+    out = []
+    k = '%g|%g' % (sigma, delta)
+    for g in groups.values():
         if g['dataset'] != ds or g['arm'] != arm:
             continue
-        y = g['per_sigma']['%g' % sigma]['empirical_yield']['mean']
-        rm = g['test_rmse_normalized']['mean']
-        if y is None or rm is None:
+        rec = g['cert_slack'][kind][k]
+        if rec['mean'] is None:
             continue
-        pts.append((g['config'], y, rm))
+        out.append({'config': g['config'], 'margin': g['margin'],
+                    'yield_delta': g['yield_delta'], 'yield_lambda': g['yield_lambda'],
+                    'slack_mean': rec['mean'], 'slack_std': rec['std'],
+                    'n_certified': rec['n_certified'], 'n_seeds': rec['n'],
+                    'certified_all': rec['certified_all'],
+                    'phi_mean': g['phi'][kind][k]['mean'],
+                    'test_rmse_raw': g['test_rmse_raw']['mean'],
+                    'test_rmse_raw_std': g['test_rmse_raw']['std'],
+                    'test_rmse_normalized': g['test_rmse_normalized']['mean'],
+                    'empirical_yield': g['per_sigma']['%g' % sigma]['empirical_yield']['mean'],
+                    'die_rmse_refit_raw': g['per_sigma']['%g' % sigma]
+                    ['refit_rmse_raw_all_mean']['mean']})
+    out.sort(key=lambda c: c['test_rmse_raw'])
+    return out
+
+
+def pareto_front(points):
+    """points: list of dicts with 'yield' and 'rmse' (lower rmse is better)."""
     front = []
-    for c, y, rm in pts:
-        dominated = any((y2 >= y and rm2 <= rm and (y2 > y or rm2 < rm)) for _c2, y2, rm2 in pts)
+    for p in points:
+        dominated = any((q['yield'] >= p['yield'] and q['rmse'] <= p['rmse'] and
+                         (q['yield'] > p['yield'] or q['rmse'] < p['rmse']))
+                        for q in points)
         if not dominated:
-            front.append({'config': c, 'empirical_yield': y, 'test_rmse_normalized': rm})
+            front.append(p)
     return front
 
 
-def make_figures(groups, out_dir):
+def dominance_analysis(groups, ds, sigma):
+    """Does arm Y Pareto-dominate arm U (and vice versa) at this sigma?"""
+    def pts(arm):
+        out = []
+        for g in groups.values():
+            if g['dataset'] != ds or g['arm'] != arm:
+                continue
+            y = g['per_sigma']['%g' % sigma]['empirical_yield']['mean']
+            r = g['test_rmse_raw']['mean']
+            if y is None or r is None:
+                continue
+            out.append({'config': g['config'], 'arm': arm, 'yield': y, 'rmse': r,
+                        'margin': g['margin'], 'yield_delta': g['yield_delta'],
+                        'yield_lambda': g['yield_lambda']})
+        return out
+    u, y = pts('U'), pts('Y')
+    def dominates(a, b):   # a dominates b ?
+        return (a['yield'] >= b['yield'] and a['rmse'] <= b['rmse'] and
+                (a['yield'] > b['yield'] or a['rmse'] < b['rmse']))
+    rows = []
+    for bu in u:
+        dom = [by for by in y if dominates(by, bu)]
+        rows.append({'arm': 'U', 'config': bu['config'], 'yield': bu['yield'],
+                     'test_rmse_raw': bu['rmse'],
+                     'dominated_by_Y': bool(dom),
+                     'dominating_Y': sorted([d['config'] for d in dom]),
+                     'best_Y_for_U': (min(dom, key=lambda d: d['rmse'])['config'] if dom else None)})
+    for by in y:
+        dom = [bu for bu in u if dominates(bu, by)]
+        rows.append({'arm': 'Y', 'config': by['config'], 'yield': by['yield'],
+                     'test_rmse_raw': by['rmse'],
+                     'dominated_by_U': bool(dom),
+                     'dominating_U': sorted([d['config'] for d in dom])})
+    allpts = u + y
+    front = pareto_front(allpts)
+    return {'rows': rows,
+            'front': [{'arm': p['arm'], 'config': p['config'], 'yield': p['yield'],
+                       'test_rmse_raw': p['rmse']} for p in front],
+            'Y_dominates_U_entirely': bool(u) and all(r.get('dominated_by_Y') for r in rows
+                                                      if r['arm'] == 'U'),
+            'U_dominates_Y_entirely': bool(y) and all(r.get('dominated_by_U') for r in rows
+                                                      if r['arm'] == 'Y')}
+
+
+def phase_transition(groups, ds, sigma):
+    """Empirical yield-0.5 crossing for arm U + certificate predictions."""
+    us = sorted([g for g in groups.values() if g['dataset'] == ds and g['arm'] == 'U'],
+                key=lambda g: g['margin'])
+    ms = [g['margin'] for g in us]
+    ylds = [g['per_sigma']['%g' % sigma]['empirical_yield']['mean'] for g in us]
+    res = {'margins': ms, 'yields': ylds}
+
+    def cross(level):
+        pairs = [(m, y) for m, y in zip(ms, ylds) if y is not None]
+        if not pairs:
+            return None
+        if pairs[0][1] >= level:
+            return '<%g' % pairs[0][0]
+        if max(p[1] for p in pairs) < level:
+            return None
+        for i in range(len(pairs) - 1):
+            y0, y1 = pairs[i][1], pairs[i + 1][1]
+            if y0 <= level <= y1:
+                if y1 == y0:
+                    return pairs[i][0]
+                t = (level - y0) / (y1 - y0)
+                return pairs[i][0] + t * (pairs[i + 1][0] - pairs[i][0])
+        return None
+    res['empirical_cross_0.5'] = cross(0.5)
+    res['empirical_cross_0.9'] = cross(0.9)
+    res['empirical_cross_0.99'] = cross(0.99)
+    cert, gauss = [], []
+    for g in us:
+        p = g['phase']['%g' % sigma]
+        if p['split2_m_star']['mean'] is not None:
+            cert.append(p['split2_m_star']['mean'])
+        if p['diag_gauss_m_star']['mean'] is not None:
+            gauss.append(p['diag_gauss_m_star']['mean'])
+    res['split2_m_star'] = _ms(cert)
+    res['diag_gauss_m_star'] = _ms(gauss)
+    return res
+
+
+# -------------------------------------------------------------------- figures
+def _style():
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
+    return plt
+
+
+def make_figures(groups, out_dir):
+    plt = _style()
+    from matplotlib.lines import Line2D
     datasets = sorted(set(g['dataset'] for g in groups.values()))
     figs = []
     for ds in datasets:
-        fig, axes = plt.subplots(2, len(SIGMAS), figsize=(5.0 * len(SIGMAS), 9.0), squeeze=False)
+        # ---------------- figure 1: nominal test RMSE vs empirical yield
+        fig, axes = plt.subplots(1, len(SIGMAS), figsize=(4.6 * len(SIGMAS), 4.6),
+                                 squeeze=False)
         for ci, sigma in enumerate(SIGMAS):
-            sg_key = '%g' % sigma
-            ax0 = axes[0][ci]
-            ax1 = axes[1][ci]
-            # ---- arm U: line over the uniform margins
+            ax = axes[0][ci]
+            sg = '%g' % sigma
             ug = sorted([g for g in groups.values() if g['dataset'] == ds and g['arm'] == 'U'],
                         key=lambda g: g['margin'])
-            ux, uy, uxs, uys = [], [], [], []
+            ux, uy, uxs, uys, ulab = [], [], [], [], []
             for g in ug:
-                y = g['per_sigma'][sg_key]['empirical_yield']['mean']
-                rm = g['test_rmse_normalized']['mean']
-                if y is None or rm is None:
+                y = g['per_sigma'][sg]['empirical_yield']['mean']
+                r = g['test_rmse_raw']['mean']
+                if y is None or r is None:
                     continue
-                ux.append(y); uy.append(rm)
-                uxs.append(g['per_sigma'][sg_key]['empirical_yield']['std'] or 0.)
-                uys.append(g['test_rmse_normalized']['std'] or 0.)
+                ux.append(y); uy.append(r)
+                uxs.append(g['per_sigma'][sg]['empirical_yield']['std'] or 0.)
+                uys.append(g['test_rmse_raw']['std'] or 0.)
+                ulab.append('m=%g' % g['margin'])
             if ux:
-                ax0.errorbar(ux, uy, xerr=uxs, yerr=uys, marker='o', color='tab:blue',
-                             capsize=3, label='arm U (uniform margin)', zorder=3)
-                ax0.plot(ux, uy, '-', color='tab:blue', alpha=.6, zorder=2)
-            # ---- arm Y: scatter
+                ax.errorbar(ux, uy, xerr=uxs, yerr=uys, fmt='o-', color='tab:blue',
+                            capsize=3, lw=1.6, ms=6, label='arm U (uniform margin)')
+                ax.plot(ux, uy, '-', color='tab:blue', alpha=.6, zorder=2)
+                # certified arm-U points (split2, delta = 0.01)
+                cx, cy = [], []
+                for g in ug:
+                    rec = g['cert_slack'][CERT_KIND]['%s|%g' % (sg, CANONICAL_DELTA)]
+                    y = g['per_sigma'][sg]['empirical_yield']['mean']
+                    r = g['test_rmse_raw']['mean']
+                    if y is None or r is None or not rec['certified_all']:
+                        continue
+                    cx.append(y); cy.append(r)
+                if cx:
+                    ax.plot(cx, cy, 'o', mfc='none', mec='k', mew=1.8, ms=13, ls='none',
+                            zorder=5, label='split2-certified')
+            # arm Y markers, colour = delta, shape = lambda
             yg = [g for g in groups.values() if g['dataset'] == ds and g['arm'] == 'Y']
             deltas = sorted(set(g['yield_delta'] for g in yg if g['yield_delta'] is not None))
             lams = sorted(set(g['yield_lambda'] for g in yg if g['yield_lambda']))
             cmap = plt.get_cmap('viridis')
-            markers = ['o', 's', '^', 'D', 'v', 'P']
+            markers = {'0.1': 'o', '1.0': 's'}
+            yg = sorted(yg, key=lambda g: (g['yield_delta'] or 0, g['yield_lambda'] or 0))
             for gi, g in enumerate(yg):
-                y = g['per_sigma'][sg_key]['empirical_yield']['mean']
-                rm = g['test_rmse_normalized']['mean']
-                if y is None or rm is None:
+                y = g['per_sigma'][sg]['empirical_yield']['mean']
+                r = g['test_rmse_raw']['mean']
+                if y is None or r is None:
                     continue
                 di = deltas.index(g['yield_delta']) if g['yield_delta'] in deltas else 0
                 li = lams.index(g['yield_lambda']) if g['yield_lambda'] in lams else 0
                 col = cmap(di / max(1, len(deltas) - 1))
-                mk = markers[li % len(markers)]
-                ax0.errorbar(y, rm, xerr=g['per_sigma'][sg_key]['empirical_yield']['std'] or 0.,
-                             yerr=g['test_rmse_normalized']['std'] or 0., marker=mk, color=col,
-                             ls='none', capsize=3, zorder=4,
-                             label=('arm Y (learnable margin)' if (gi == 0) else None))
-            ax0.set_title('%s   sigma=%g' % (ds, sigma))
-            ax0.set_xlabel('empirical 1000-die stability yield')
-            ax0.set_ylabel('nominal test RMSE (normalized)')
-            ax0.grid(alpha=.3)
-            # ---- row 1: die RMSE before / after refit
+                mk = markers.get('%g' % g['yield_lambda'], 'o')
+                # tiny horizontal offset: all arm-Y yields sit at 1.0, so the six
+                # configurations would otherwise be drawn on top of each other
+                xj = y + JIT * (gi - (len(yg) - 1) / 2.0) / max(1, len(yg) - 1) * 2.0
+                ax.errorbar(xj, r, xerr=g['per_sigma'][sg]['empirical_yield']['std'] or 0.,
+                            yerr=g['test_rmse_raw']['std'] or 0., fmt=mk, color=col,
+                            ls='none', capsize=3, ms=8, mec='0.35', mew=.8, zorder=4)
+                rec = g['cert_slack'][CERT_KIND]['%s|%g' % (sg, g['yield_delta'])]
+                if rec['certified_all']:
+                    ax.plot([xj], [r], mk, mfc='none', mec='k', mew=1.8, ms=14, ls='none',
+                            zorder=5)
+            # annotate the arm-U line with its margin
+            for g in ug:
+                y = g['per_sigma'][sg]['empirical_yield']['mean']
+                r = g['test_rmse_raw']['mean']
+                if y is None or r is None:
+                    continue
+                ax.annotate('m=%g' % g['margin'], (y, r), textcoords='offset points',
+                            xytext=(6, -10), fontsize=6.5, color='tab:blue')
+            ax.set_title('%s   sigma=%g' % (ds, sigma))
+            ax.set_xlabel('empirical 1000-die stability yield')
+            ax.set_ylabel('nominal test RMSE (raw)')
+            ax.grid(alpha=.3)
+            ax.set_xlim(-0.06, 1.06)
+            if ci == 0:
+                ax.legend(fontsize=8, loc='best')
+        handles = [Line2D([], [], color='tab:blue', marker='o', lw=1.6,
+                          label='arm U (uniform scalar margin)'),
+                   Line2D([], [], color='0.3', marker='o', ls='none', ms=14, mfc='none',
+                          mec='k', mew=1.8, label='split2-certified (delta: own for arm Y, 0.01 for arm U)')]
+        for di, d in enumerate(sorted(set(g['yield_delta'] for g in groups.values()
+                                          if g['arm'] == 'Y' and g['yield_delta'] is not None))):
+            handles.append(Line2D([], [], color=plt.get_cmap('viridis')(
+                di / max(1, len(set(g['yield_delta'] for g in groups.values()
+                                    if g['arm'] == 'Y' and g['yield_delta'] is not None)) - 1)),
+                marker='o', ls='none', label='arm Y delta=%g' % d))
+        for l in sorted(set(g['yield_lambda'] for g in groups.values()
+                            if g['arm'] == 'Y' and g['yield_lambda'])):
+            handles.append(Line2D([], [], color='0.45', marker=markers.get('%g' % l, 'o'),
+                                  ls='none', label='arm Y lambda=%g' % l))
+        fig.legend(handles=handles, loc='lower center', ncol=4, fontsize=8,
+                   bbox_to_anchor=(.5, -0.06))
+        fig.suptitle('%s: yield vs nominal accuracy (arm U = uniform margin, '
+                     'arm Y = learnable per-unit margin + yield certificate).  '
+                     'Arm-Y markers are offset horizontally by at most +-0.012 for '
+                     'visibility (their yields coincide).' % ds, y=1.03)
+        path = os.path.join(out_dir, 'pareto_%s.png' % ds)
+        fig.tight_layout()
+        fig.savefig(path, dpi=140, bbox_inches='tight')
+        plt.close(fig)
+        figs.append(path)
+
+        # ---------------- figure 2: die-mean RMSE after refit
+        fig, axes = plt.subplots(1, len(SIGMAS), figsize=(4.6 * len(SIGMAS), 4.6),
+                                 squeeze=False)
+        for ci, sigma in enumerate(SIGMAS):
+            ax = axes[0][ci]
+            sg = '%g' % sigma
             for arm, col, mk in (('U', 'tab:blue', 'o'), ('Y', 'tab:green', 's')):
-                pts_x, pts_y, pts_x2, pts_y2, pts_es = [], [], [], [], []
                 sel = sorted([g for g in groups.values() if g['dataset'] == ds and g['arm'] == arm],
-                             key=lambda g: (g['margin'] if arm == 'U' else (g['yield_delta'] or 0, g['yield_lambda'] or 0)))
+                             key=lambda g: (g['margin'] if arm == 'U'
+                                            else (g['yield_delta'] or 0, g['yield_lambda'] or 0)))
+                pre_x, pre_y, pre_e = [], [], []
+                post_x, post_y, post_e = [], [], []
                 for g in sel:
-                    e = g['per_sigma'][sg_key]
+                    e = g['per_sigma'][sg]
                     y = e['empirical_yield']['mean']
-                    r1 = e['rmse_all_mean']['mean']
-                    r2 = e['refit_rmse_all_mean']['mean']
+                    r1 = e['rmse_raw_all_mean']['mean']
+                    r2 = e['refit_rmse_raw_all_mean']['mean']
                     if y is None:
                         continue
                     if r1 is not None:
-                        pts_x.append(y); pts_y.append(r1); pts_es.append(e['rmse_all_mean']['std'] or 0.)
+                        pre_x.append(y); pre_y.append(r1)
+                        pre_e.append(e['rmse_raw_all_mean']['std'] or 0.)
                     if r2 is not None:
-                        pts_x2.append(y); pts_y2.append(r2)
-                if pts_x:
-                    ax1.errorbar(pts_x, pts_y, yerr=pts_es, marker=mk, color=col, ls='-',
-                                 alpha=.8, capsize=3, label='%s die RMSE (no refit)' % arm)
-                if pts_x2:
-                    ax1.errorbar(pts_x2, pts_y2, marker=mk, color=col, ls='--',
-                                 alpha=.8, capsize=3, label='%s die RMSE (after refit)' % arm)
-            ax1.set_xlabel('empirical 1000-die stability yield')
-            ax1.set_ylabel('die-mean test RMSE (normalized)')
-            ax1.grid(alpha=.3)
+                        post_x.append(y); post_y.append(r2)
+                        post_e.append(e['refit_rmse_raw_all_mean']['std'] or 0.)
+                if pre_x:
+                    ax.errorbar(pre_x, pre_y, yerr=pre_e, marker=mk, color=col, ls='-',
+                                alpha=.8, capsize=3, label='arm %s: die RMSE, no refit' % arm)
+                if post_x:
+                    ax.errorbar(post_x, post_y, yerr=post_e, marker=mk, color=col, ls='--',
+                                alpha=.8, capsize=3, label='arm %s: die RMSE, after refit' % arm)
+            ax.set_title('%s   sigma=%g' % (ds, sigma))
+            ax.set_xlabel('empirical 1000-die stability yield')
+            ax.set_ylabel('die-mean test RMSE (raw)')
+            ax.grid(alpha=.3)
             if ci == 0:
-                ax1.set_title('%s   sigma=%g' % (ds, sigma))
-        h, l = axes[0][0].get_legend_handles_labels()
-        h2, l2 = axes[1][0].get_legend_handles_labels()
-        fig.legend(h + h2, l + l2, loc='upper center', ncol=6, fontsize=8,
-                   bbox_to_anchor=(.5, 1.0))
-        fig.suptitle('%s: yield vs accuracy (arm U = uniform margin, arm Y = learnable '
-                     'per-unit margin + yield certificate)' % ds, y=1.045)
-        path = os.path.join(out_dir, 'pareto_%s.png' % ds)
+                ax.legend(fontsize=8, loc='best')
+        fig.suptitle('%s: die-mean test RMSE after the per-die readout refit' % ds, y=1.02)
+        path = os.path.join(out_dir, 'pareto_refit_%s.png' % ds)
         fig.tight_layout()
-        fig.savefig(path, dpi=130, bbox_inches='tight')
+        fig.savefig(path, dpi=140, bbox_inches='tight')
         plt.close(fig)
         figs.append(path)
     return figs
 
 
+# ---------------------------------------------------------------------- main
+def groups_from_summary(S):
+    """Rebuild the group dicts from a previously written summary.json."""
+    groups = {}
+    for ds, D in S.get('datasets', {}).items():
+        for g in D.get('groups', []):
+            key = (g['dataset'], g['arm'], g['config'])
+            groups[key] = g
+    return groups
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument('--workers', type=int, default=10)
+    ap.add_argument('--workers', type=int, default=12)
     ap.add_argument('--no-figures', action='store_true')
+    ap.add_argument('--figures-only', action='store_true',
+                    help='rebuild the figures from an existing summary.json')
+    ap.add_argument('--post-only', action='store_true',
+                    help='recompute the summary-level analyses (selectivity) from summary.json')
     args = ap.parse_args(argv)
 
-    runs, cert_paths = collect_runs()
+    t0 = time.time()
+    if args.post_only:
+        out_json = os.path.join(RUN_DIR, 'summary.json')
+        S = json.load(open(out_json))
+        for ds, D in S.get('datasets', {}).items():
+            D['selectivity'] = selectivity_analysis(D)
+        with open(out_json, 'w') as f:
+            json.dump(S, f, indent=2, default=float)
+        print('[aggregate] updated %s' % out_json, flush=True)
+        return 0
+    if args.figures_only:
+        S = json.load(open(os.path.join(RUN_DIR, 'summary.json')))
+        groups = groups_from_summary(S)
+        for p in make_figures(groups, RUN_DIR):
+            print('[aggregate] wrote %s' % p, flush=True)
+        return 0
+
+    runs = collect_runs()
     print('[aggregate] %d run json files found' % len(runs), flush=True)
     cert_map = {}
-    if cert_paths:
+    names = [r['name'] for r in runs
+             if os.path.exists(os.path.join(CKPT_DIR, r['name'] + '.pt'))]
+    print('[aggregate] %d checkpoints to re-certify' % len(names), flush=True)
+    if names:
         with ProcessPoolExecutor(max_workers=args.workers) as ex:
-            for rec in ex.map(cert_worker, sorted(cert_paths.keys())):
+            for i, rec in enumerate(ex.map(cert_worker, names)):
                 cert_map[rec['name']] = rec
                 if rec.get('errors'):
-                    print('[aggregate] %s: %d certificate errors (first: %s)' %
+                    print('[aggregate] %s: %d errors (first: %s)' %
                           (rec['name'], len(rec['errors']), rec['errors'][0]), flush=True)
+                if (i + 1) % 10 == 0:
+                    print('[aggregate] %d/%d checkpoints (%.1f min)' %
+                          (i + 1, len(names), (time.time() - t0) / 60), flush=True)
     groups = group(runs)
-    attach_certificates(groups, cert_map)
+    attach(groups, cert_map)
 
-    summary = {'generated': sorted(set(r['name'] for r in runs)),
-               'kinds': discover_kinds(), 'sigmas': SIGMAS, 'deltas': DELTAS,
-               'non_certified_kinds': sorted(NON_CERTIFIED),
+    summary = {'generated': sorted(r['name'] for r in runs),
+               'kinds': KINDS, 'cert_kind': CERT_KIND, 'phase_delta': PHASE_DELTA,
+               'sigmas': SIGMAS, 'deltas': DELTAS,
+               'margin_grid': MGRID, 'mlp_reference': MLP_REFERENCE,
                'datasets': {}}
+    try:
+        summary['sweep_config'] = json.load(open(os.path.join(RUN_DIR, 'jobs.json')))
+        summary['sweep_config'].pop('jobs', None)
+    except Exception:
+        summary['sweep_config'] = {}
+
     for ds in sorted(set(g['dataset'] for g in groups.values())):
-        d = {'groups': [], 'mlp_reference': MLP_REFERENCE.get(ds, []),
-             'best_at_yield_0.99_sigma_0.116': {}, 'pareto_front_sigma_0.116': {}}
-        for key in sorted(groups.keys()):
-            g = groups[key]
-            if g['dataset'] != ds:
-                continue
-            d['groups'].append(g)
-        for arm in ('U', 'Y'):
-            d['best_at_yield_0.99_sigma_0.116'][arm] = best_at_yield(groups, ds, arm)
-            d['pareto_front_sigma_0.116'][arm] = pareto_front(groups, ds, arm)
-        # margin allocation comparison
-        alloc = {}
+        d = {'groups': [groups[k] for k in sorted(groups.keys())
+                        if groups[k]['dataset'] == ds],
+             'mlp_reference': MLP_REFERENCE.get(ds, []),
+             'best_at_yield': {}, 'certified': {}, 'dominance': {}, 'phase': {},
+             'margin_allocation': {}}
+        for sigma in SIGMAS:
+            k = '%g' % sigma
+            d['best_at_yield'][k] = {}
+            d['certified'][k] = {}
+            for arm in ('U', 'Y'):
+                d['best_at_yield'][k][arm] = best_at_yield(groups, ds, arm, sigma, 0.99)
+                d['certified'][k][arm] = {
+                    'delta_%g' % delta: certified_configs(groups, ds, arm, sigma, delta)
+                    for delta in DELTAS}
+            d['dominance'][k] = dominance_analysis(groups, ds, sigma)
+            d['phase'][k] = phase_transition(groups, ds, sigma)
         for arm in ('U', 'Y'):
             vals = {}
             for g in d['groups']:
                 if g['arm'] != arm:
                     continue
                 for k, v in (g.get('allocation') or {}).items():
-                    if k == 'margin_per_unit' or not isinstance(v, dict):
+                    if k == 'per_unit' or not isinstance(v, dict):
                         continue
                     vals.setdefault(k, []).extend(v.get('per_seed') or [])
-            alloc[arm] = {k: _ms(v) for k, v in vals.items()}
-        d['margin_allocation'] = alloc
+            d['margin_allocation'][arm] = {k: _ms(v) for k, v in vals.items()}
+        d['selectivity'] = selectivity_analysis(d)
         summary['datasets'][ds] = d
 
     out_json = os.path.join(RUN_DIR, 'summary.json')
     with open(out_json, 'w') as f:
         json.dump(summary, f, indent=2, default=float)
-    print('[aggregate] wrote %s' % out_json, flush=True)
+    print('[aggregate] wrote %s (%.1f min)' % (out_json, (time.time() - t0) / 60), flush=True)
     if not args.no_figures:
-        figs = make_figures(groups, RUN_DIR)
-        for p in figs:
+        for p in make_figures(groups, RUN_DIR):
             print('[aggregate] wrote %s' % p, flush=True)
     return 0
 

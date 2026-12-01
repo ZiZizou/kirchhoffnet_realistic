@@ -1,0 +1,361 @@
+{
+  "assumptions": {
+    "VDD_V": 0.8,
+    "c_ota_tail_plus_branches": 2.0,
+    "bias_overhead_fraction": 0.2,
+    "kT_J_at_300K": 4.141947e-21,
+    "sigma_VT_equiv_V": 0.0035,
+    "sigma_floor_fraction": 0.002,
+    "settling_tau_multiple": 25,
+    "capacitance_F": [
+      5e-14,
+      2e-13
+    ],
+    "smooth2d_hidden_from_runs_s2d_final_log": 62,
+    "n_out": 1
+  },
+  "tasks": {
+    "F2": {
+      "n": 21,
+      "d": 4,
+      "n_out": 1,
+      "ota_groups": {
+        "W": 441,
+        "U": 84,
+        "leak": 21,
+        "readout": 21,
+        "skip": 4
+      },
+      "N_OTA": 571,
+      "caps": {
+        "2000uW": {
+          "50fF": {
+            "tail_current_A": 1.7513134851138355e-06,
+            "gm_over_Id_V_inv": 21.40287377734516,
+            "sigma_gm_fraction": 0.07691005822070807,
+            "gm_S": 3.7483141466453874e-05,
+            "tau_s": 1.3339330174539476e-09,
+            "settle_s": 3.334832543634869e-08,
+            "energy_J": 6.669665087269738e-11,
+            "throughput_inferences_s": 29986513.1731631,
+            "capacitance_F": 5e-14
+          },
+          "200fF": {
+            "tail_current_A": 1.7513134851138355e-06,
+            "gm_over_Id_V_inv": 21.40287377734516,
+            "sigma_gm_fraction": 0.07691005822070807,
+            "gm_S": 3.7483141466453874e-05,
+            "tau_s": 5.33573206981579e-09,
+            "settle_s": 1.3339330174539475e-07,
+            "energy_J": 2.667866034907895e-10,
+            "throughput_inferences_s": 7496628.293290775,
+            "capacitance_F": 2e-13
+          }
+        },
+        "200uW": {
+          "50fF": {
+            "tail_current_A": 1.7513134851138354e-07,
+            "gm_over_Id_V_inv": 31.113279488558234,
+            "sigma_gm_fraction": 0.11089647820995382,
+            "gm_S": 5.448910593442773e-06,
+            "tau_s": 9.176146156659292e-09,
+            "settle_s": 2.294036539164823e-07,
+            "energy_J": 4.5880730783296467e-11,
+            "throughput_inferences_s": 4359128.474754218,
+            "capacitance_F": 5e-14
+          },
+          "200fF": {
+            "tail_current_A": 1.7513134851138354e-07,
+            "gm_over_Id_V_inv": 31.113279488558234,
+            "sigma_gm_fraction": 0.11089647820995382,
+            "gm_S": 5.448910593442773e-06,
+            "tau_s": 3.670458462663717e-08,
+            "settle_s": 9.176146156659292e-07,
+            "energy_J": 1.8352292313318587e-10,
+            "throughput_inferences_s": 1089782.1186885545,
+            "capacitance_F": 2e-13
+          }
+        },
+        "20uW": {
+          "50fF": {
+            "tail_current_A": 1.7513134851138356e-08,
+            "gm_over_Id_V_inv": 33.9,
+            "sigma_gm_fraction": 0.12065,
+            "gm_S": 5.936952714535903e-07,
+            "tau_s": 8.42182890855457e-08,
+            "settle_s": 2.1054572271386427e-06,
+            "energy_J": 4.210914454277286e-11,
+            "throughput_inferences_s": 474956.21716287226,
+            "capacitance_F": 5e-14
+          },
+          "200fF": {
+            "tail_current_A": 1.7513134851138356e-08,
+            "gm_over_Id_V_inv": 33.9,
+            "sigma_gm_fraction": 0.12065,
+            "gm_S": 5.936952714535903e-07,
+            "tau_s": 3.368731563421828e-07,
+            "settle_s": 8.421828908554571e-06,
+            "energy_J": 1.6843657817109144e-10,
+            "throughput_inferences_s": 118739.05429071806,
+            "capacitance_F": 2e-13
+          }
+        }
+      },
+      "sensitivity_weighted_2mW": {
+        "W": {
+          "N": 441,
+          "tail_current_A": 6.011234916539444e-07,
+          "sigma_gm_fraction": 0.09527708579088201
+        },
+        "U": {
+          "N": 84,
+          "tail_current_A": 7.246826904799615e-06,
+          "sigma_gm_fraction": 0.052099263395292736
+        },
+        "leak": {
+          "N": 21,
+          "tail_current_A": 2.065676471320811e-06,
+          "sigma_gm_fraction": 0.07407438606396304
+        },
+        "readout": {
+          "N": 21,
+          "tail_current_A": 2.5291131118894484e-06,
+          "sigma_gm_fraction": 0.07059770572802535
+        },
+        "skip": {
+          "N": 4,
+          "tail_current_A": 7.420124732507649e-06,
+          "sigma_gm_fraction": 0.051682986504914555
+        }
+      }
+    },
+    "F1": {
+      "n": 57,
+      "d": 10,
+      "n_out": 1,
+      "ota_groups": {
+        "W": 3249,
+        "U": 570,
+        "leak": 57,
+        "readout": 57,
+        "skip": 10
+      },
+      "N_OTA": 3943,
+      "caps": {
+        "2000uW": {
+          "50fF": {
+            "tail_current_A": 2.53613999492772e-07,
+            "gm_over_Id_V_inv": 30.550446829454046,
+            "sigma_gm_fraction": 0.10892656390308916,
+            "gm_S": 7.748021006709116e-06,
+            "tau_s": 6.453260769002088e-09,
+            "settle_s": 1.613315192250522e-07,
+            "energy_J": 3.226630384501044e-10,
+            "throughput_inferences_s": 6198416.805367293,
+            "capacitance_F": 5e-14
+          },
+          "200fF": {
+            "tail_current_A": 2.53613999492772e-07,
+            "gm_over_Id_V_inv": 30.550446829454046,
+            "sigma_gm_fraction": 0.10892656390308916,
+            "gm_S": 7.748021006709116e-06,
+            "tau_s": 2.581304307600835e-08,
+            "settle_s": 6.453260769002088e-07,
+            "energy_J": 1.2906521538004176e-09,
+            "throughput_inferences_s": 1549604.2013418232,
+            "capacitance_F": 2e-13
+          }
+        },
+        "200uW": {
+          "50fF": {
+            "tail_current_A": 2.5361399949277202e-08,
+            "gm_over_Id_V_inv": 33.9,
+            "sigma_gm_fraction": 0.12065,
+            "gm_S": 8.597514582804971e-07,
+            "tau_s": 5.8156342182890856e-08,
+            "settle_s": 1.4539085545722714e-06,
+            "energy_J": 2.907817109144543e-10,
+            "throughput_inferences_s": 687801.1666243976,
+            "capacitance_F": 5e-14
+          },
+          "200fF": {
+            "tail_current_A": 2.5361399949277202e-08,
+            "gm_over_Id_V_inv": 33.9,
+            "sigma_gm_fraction": 0.12065,
+            "gm_S": 8.597514582804971e-07,
+            "tau_s": 2.3262536873156342e-07,
+            "settle_s": 5.815634218289086e-06,
+            "energy_J": 1.1631268436578172e-09,
+            "throughput_inferences_s": 171950.2916560994,
+            "capacitance_F": 2e-13
+          }
+        },
+        "20uW": {
+          "50fF": {
+            "tail_current_A": 2.5361399949277205e-09,
+            "gm_over_Id_V_inv": 33.9,
+            "sigma_gm_fraction": 0.12065,
+            "gm_S": 8.597514582804972e-08,
+            "tau_s": 5.815634218289085e-07,
+            "settle_s": 1.4539085545722713e-05,
+            "energy_J": 2.907817109144543e-10,
+            "throughput_inferences_s": 68780.11666243977,
+            "capacitance_F": 5e-14
+          },
+          "200fF": {
+            "tail_current_A": 2.5361399949277205e-09,
+            "gm_over_Id_V_inv": 33.9,
+            "sigma_gm_fraction": 0.12065,
+            "gm_S": 8.597514582804972e-08,
+            "tau_s": 2.326253687315634e-06,
+            "settle_s": 5.815634218289085e-05,
+            "energy_J": 1.1631268436578172e-09,
+            "throughput_inferences_s": 17195.029165609943,
+            "capacitance_F": 2e-13
+          }
+        }
+      },
+      "sensitivity_weighted_2mW": {
+        "W": {
+          "N": 3249,
+          "tail_current_A": 1.000000000000001e-12,
+          "sigma_gm_fraction": 0.12065
+        },
+        "U": {
+          "N": 570,
+          "tail_current_A": 1.6280171698886265e-06,
+          "sigma_gm_fraction": 0.07816398744635156
+        },
+        "leak": {
+          "N": 57,
+          "tail_current_A": 4.384629718519499e-07,
+          "sigma_gm_fraction": 0.10069665302975092
+        },
+        "readout": {
+          "N": 57,
+          "tail_current_A": 5.415167144332909e-07,
+          "sigma_gm_fraction": 0.09707075083594821
+        },
+        "skip": {
+          "N": 10,
+          "tail_current_A": 1.6168122045222572e-06,
+          "sigma_gm_fraction": 0.0782826137982174
+        }
+      }
+    },
+    "smooth2d": {
+      "n": 62,
+      "d": 2,
+      "n_out": 1,
+      "ota_groups": {
+        "W": 3844,
+        "U": 124,
+        "leak": 62,
+        "readout": 62,
+        "skip": 2
+      },
+      "N_OTA": 4094,
+      "caps": {
+        "2000uW": {
+          "50fF": {
+            "tail_current_A": 2.442598925256473e-07,
+            "gm_over_Id_V_inv": 30.60757054384047,
+            "sigma_gm_fraction": 0.10912649690344164,
+            "gm_S": 7.476201891509641e-06,
+            "tau_s": 6.6878878775040266e-09,
+            "settle_s": 1.6719719693760066e-07,
+            "energy_J": 3.343943938752013e-10,
+            "throughput_inferences_s": 5980961.513207713,
+            "capacitance_F": 5e-14
+          },
+          "200fF": {
+            "tail_current_A": 2.442598925256473e-07,
+            "gm_over_Id_V_inv": 30.60757054384047,
+            "sigma_gm_fraction": 0.10912649690344164,
+            "gm_S": 7.476201891509641e-06,
+            "tau_s": 2.6751551510016106e-08,
+            "settle_s": 6.687887877504026e-07,
+            "energy_J": 1.3375775755008052e-09,
+            "throughput_inferences_s": 1495240.3783019283,
+            "capacitance_F": 2e-13
+          }
+        },
+        "200uW": {
+          "50fF": {
+            "tail_current_A": 2.442598925256473e-08,
+            "gm_over_Id_V_inv": 33.9,
+            "sigma_gm_fraction": 0.12065,
+            "gm_S": 8.280410356619443e-07,
+            "tau_s": 6.03834808259587e-08,
+            "settle_s": 1.5095870206489675e-06,
+            "energy_J": 3.0191740412979353e-10,
+            "throughput_inferences_s": 662432.8285295555,
+            "capacitance_F": 5e-14
+          },
+          "200fF": {
+            "tail_current_A": 2.442598925256473e-08,
+            "gm_over_Id_V_inv": 33.9,
+            "sigma_gm_fraction": 0.12065,
+            "gm_S": 8.280410356619443e-07,
+            "tau_s": 2.415339233038348e-07,
+            "settle_s": 6.03834808259587e-06,
+            "energy_J": 1.2076696165191741e-09,
+            "throughput_inferences_s": 165608.20713238887,
+            "capacitance_F": 2e-13
+          }
+        },
+        "20uW": {
+          "50fF": {
+            "tail_current_A": 2.442598925256473e-09,
+            "gm_over_Id_V_inv": 33.9,
+            "sigma_gm_fraction": 0.12065,
+            "gm_S": 8.280410356619443e-08,
+            "tau_s": 6.03834808259587e-07,
+            "settle_s": 1.5095870206489675e-05,
+            "energy_J": 3.0191740412979353e-10,
+            "throughput_inferences_s": 66243.28285295554,
+            "capacitance_F": 5e-14
+          },
+          "200fF": {
+            "tail_current_A": 2.442598925256473e-09,
+            "gm_over_Id_V_inv": 33.9,
+            "sigma_gm_fraction": 0.12065,
+            "gm_S": 8.280410356619443e-08,
+            "tau_s": 2.415339233038348e-06,
+            "settle_s": 6.03834808259587e-05,
+            "energy_J": 1.2076696165191741e-09,
+            "throughput_inferences_s": 16560.820713238885,
+            "capacitance_F": 2e-13
+          }
+        }
+      },
+      "sensitivity_weighted_2mW": {
+        "W": {
+          "N": 3844,
+          "tail_current_A": 9.685697739305794e-08,
+          "sigma_gm_fraction": 0.11404758221275886
+        },
+        "U": {
+          "N": 124,
+          "tail_current_A": 3.8564054827971565e-06,
+          "sigma_gm_fraction": 0.06321120420753529
+        },
+        "leak": {
+          "N": 62,
+          "tail_current_A": 1.0262565685856543e-06,
+          "sigma_gm_fraction": 0.08608992732297273
+        },
+        "readout": {
+          "N": 62,
+          "tail_current_A": 1.2624065541205142e-06,
+          "sigma_gm_fraction": 0.08253267017279096
+        },
+        "skip": {
+          "N": 2,
+          "tail_current_A": 3.7951927132289333e-06,
+          "sigma_gm_fraction": 0.06349304767294403
+        }
+      }
+    }
+  }
+}

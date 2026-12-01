@@ -15,7 +15,11 @@ def load_data(name,seed):
         return {'x_train':x[:1600],'y_train':y[:1600],'x_val':x[1600:1800],'y_val':y[1600:1800],'x_test':x[1800:],'y_test':y[1800:],'stats':{'y_mean':0.,'y_std':1.}},lambda p,y,s:torch.mean((p-y)**2).sqrt(),True
 
 def main():
- p=argparse.ArgumentParser(); p.add_argument('--dataset',choices=['smooth2d','friedman1','friedman2','synthetic'],default='synthetic'); p.add_argument('--hidden',type=int,default=16); p.add_argument('--rank',type=int); p.add_argument('--readout',choices=['u','z','uz'],default='u'); p.add_argument('--skip',action='store_true'); p.add_argument('--gamma0',type=float,default=.5); p.add_argument('--alpha',type=float,default=.01); p.add_argument('--input-scale',type=float,default=1.); p.add_argument('--margin',type=float,default=.1); p.add_argument('--epochs',type=int,default=10); p.add_argument('--lr',type=float,default=1e-3); p.add_argument('--wd',type=float,default=1e-4); p.add_argument('--batch',type=int,default=256); p.add_argument('--seed',type=int,default=0); p.add_argument('--grad',choices=['ift-dense','ift-gmres','unroll'],default='ift-dense'); p.add_argument('--tol',type=float,default=1e-6); p.add_argument('--max-iter',type=int,default=200); p.add_argument('--quantize',action='store_true'); p.add_argument('--mismatch-sigma',type=float,default=0.); p.add_argument('--mismatch-train',action='store_true'); p.add_argument('--compliance',action='store_true'); p.add_argument('--threads',type=int,default=8); p.add_argument('--target-params',type=int); p.add_argument('--checkpoint',default=None); a=p.parse_args()
+ p=argparse.ArgumentParser(); p.add_argument('--dataset',choices=['smooth2d','friedman1','friedman2','synthetic'],default='synthetic'); p.add_argument('--hidden',type=int,default=16); p.add_argument('--rank',type=int); p.add_argument('--readout',choices=['u','z','uz'],default='u'); p.add_argument('--skip',action='store_true'); p.add_argument('--gamma0',type=float,default=.5); p.add_argument('--alpha',type=float,default=.01); p.add_argument('--input-scale',type=float,default=1.); p.add_argument('--margin',type=float,default=.1); p.add_argument('--epochs',type=int,default=10); p.add_argument('--lr',type=float,default=1e-3); p.add_argument('--wd',type=float,default=1e-4); p.add_argument('--batch',type=int,default=256); p.add_argument('--seed',type=int,default=0); p.add_argument('--grad',choices=['ift-dense','ift-gmres','unroll'],default='ift-dense'); p.add_argument('--tol',type=float,default=1e-6); p.add_argument('--max-iter',type=int,default=200); p.add_argument('--quantize',action='store_true'); p.add_argument('--mismatch-sigma',type=float,default=0.); p.add_argument('--mismatch-components',default='W'); p.add_argument('--mismatch-offset-sigma',type=float,default=0.); p.add_argument('--mismatch-sigmas',default=''); p.add_argument('--mismatch-train',action='store_true'); p.add_argument('--compliance',action='store_true'); p.add_argument('--threads',type=int,default=8); p.add_argument('--target-params',type=int); p.add_argument('--checkpoint',default=None); a=p.parse_args()
+ mismatch_sigmas={}
+ for item in a.mismatch_sigmas.split(','):
+  if item.strip():
+   k,v=item.split('=',1); mismatch_sigmas[k.strip()]=float(v)
  if a.checkpoint is None:
   # lead fix: a shared default path let concurrent runs overwrite each other's best checkpoint
   import os; a.checkpoint=f'cmos_mondeq_best_{a.dataset}_m{a.margin}_s{a.seed}_{os.getpid()}.pt'
@@ -37,7 +41,7 @@ def main():
  for epoch in range(a.epochs):
   start=time.time(); model.train(); order=torch.randperm(len(xt)); losses=[]; fwd=[]; caps=[]; residual=[]; gn={}; bwd_it=[]; bwd_res=[]
   for batch_index,ids in enumerate(order.split(a.batch)):
-   if a.mismatch_train: model.set_die(a.seed+epoch*100000+batch_index,a.mismatch_sigma)
+   if a.mismatch_train: model.set_die(a.seed+epoch*100000+batch_index,a.mismatch_sigma,components=a.mismatch_components.split(','),offset_sigma=a.mismatch_offset_sigma,sigmas=mismatch_sigmas)
    xb,yb=xt[ids],yt[ids]; opt.zero_grad(set_to_none=True); pred,info=model(xb,True,grad=a.grad,tol=a.tol,max_iter=a.max_iter); loss=F.huber_loss(pred,yb,delta=1.); loss.backward(); losses.append(float(loss.detach()));
    for name,param in model.named_parameters():
     if param.grad is not None: gn[name]=gn.get(name,0.)+float(param.grad.norm())

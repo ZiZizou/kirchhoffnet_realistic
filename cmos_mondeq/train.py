@@ -8,7 +8,7 @@ they are not used.
 import argparse,json,math,os,time
 import torch
 from torch.nn import functional as F
-from .model import CMOSMonDEQ
+from .model import CMOSMonDEQ,_inv_softplus
 from .certificate import certificate,parameter_count
 
 DATASET_CHOICES=['smooth2d','friedman1','friedman2','synthetic','lms_eq','lasso','heat1d']
@@ -69,6 +69,46 @@ def _softplus_hinge(x,scale):
  """scale*softplus(x/scale) -> relu(x) as scale -> 0 (sharp hinge)."""
  if scale and scale>0: return scale*F.softplus(x/scale)
  return torch.clamp(x,min=0.)
+
+def load_init_checkpoint(model,path,learn_margin=False,margin_min=0.):
+ """Initialise ``model`` from a checkpoint written by this script.
+
+ The checkpoint is loaded **strictly** (every parameter and buffer must match)
+ except in one case: when ``learn_margin`` is on and the checkpoint was trained
+ with a *scalar* margin (it then has no ``margin_raw`` entry).  In that case the
+ scalar margin of the checkpoint is expanded into the per-unit margins, i.e.
+ ``margin_raw`` is initialised so that ``m_i = margin`` for every unit.
+
+ Returns a dict describing what was done (for the run record).
+ """
+ ck=torch.load(path,map_location='cpu',weights_only=False)
+ if not isinstance(ck,dict) or 'model' not in ck:
+  raise ValueError('init checkpoint %s is not a train.py checkpoint'%path)
+ sd=dict(ck['model'])
+ cfg=dict(ck.get('model_config') or {})
+ cargs=dict(ck.get('args') or {})
+ scalar=None
+ if cfg.get('margin') is not None: scalar=float(cfg['margin'])
+ elif cargs.get('margin') is not None: scalar=float(cargs['margin'])
+ has_raw='margin_raw' in sd
+ info={'path':path,'checkpoint_scalar_margin':scalar,
+       'checkpoint_has_margin_raw':bool(has_raw)}
+ if learn_margin and not has_raw:
+  missing,unexpected=model.load_state_dict(sd,strict=False)
+  missing=list(missing); unexpected=list(unexpected)
+  if unexpected: raise RuntimeError('init checkpoint %s has unexpected keys %s'%(path,unexpected))
+  if set(missing)!={'margin_raw'}:
+   raise RuntimeError('init checkpoint %s does not match the model (missing %s)'%(path,missing))
+  m0=float(scalar) if scalar is not None else float(model.margin)
+  raw=_inv_softplus(max(m0-float(margin_min),0.))
+  with torch.no_grad(): model.margin_raw.fill_(raw)
+  model.margin=m0
+  info['mode']='scalar_margin_expanded'
+  info['initial_margin']=m0
+ else:
+  model.load_state_dict(sd)
+  info['mode']='strict'
+ return info
 
 def yield_terms(model,sigma,delta,leak_sigma=None,kind='bernstein',tau=0.05,alpha=1.0,softplus_scale=0.05):
  """Differentiable certified-margin quantities for the nominal crossbar.
@@ -238,6 +278,8 @@ def build_parser():
  p.add_argument('--learn-margin',action='store_true',help='learn a per-unit margin m_i=margin_min+softplus(raw_i)')
  p.add_argument('--margin-min',type=float,default=0.,help='lower bound of the per-unit learnable margin')
  p.add_argument('--margin-l1',type=float,default=0.,help='penalty lambda*mean(m_i) expressing that margin costs accuracy/bandwidth')
+ p.add_argument('--init-checkpoint',default=None,help='initialise the weights from a train.py checkpoint before training')
+ p.add_argument('--yield-warmup',type=int,default=0,help='ramp the yield penalty linearly from 0 over the first E epochs (0 = no ramp)')
  return p
 
 def main(argv=None):
@@ -264,17 +306,19 @@ def main(argv=None):
    return 2*n + (r*n)*(3 if a.rank is not None else 2) + n*d+n + (n*(2 if a.readout=='uz' else 1))*out+out + (d*out if a.skip else 0)
   _,a.hidden,budget_count=min((abs(count_for(n)-a.target_params),n,count_for(n)) for n in range(1,2049))
   if abs(budget_count-a.target_params)>0.02*a.target_params: raise ValueError(f'No architecture at requested rank/readout/skip is within 2% of budget: nearest={budget_count}, target={a.target_params}')
- model=CMOSMonDEQ(d,a.hidden,out,margin=a.margin,gamma0=a.gamma0,alpha=a.alpha,input_scale=a.input_scale,low_rank=a.rank,readout=a.readout,skip=a.skip,quantize_w=a.quantize,mismatch_sigma=a.mismatch_sigma,output_compliance=a.compliance,learn_margin=a.learn_margin,margin_min=a.margin_min); opt=torch.optim.AdamW(model.parameters(),lr=a.lr,weight_decay=a.wd); sched=torch.optim.lr_scheduler.CosineAnnealingLR(opt,a.epochs); print(json.dumps({'parameter_count':parameter_count(model),'target_params':a.target_params,'hidden':a.hidden,'rank':a.rank,'readout':a.readout,'skip':a.skip,'dataset_fallback':fallback,'thread_count':a.threads}))
+ model=CMOSMonDEQ(d,a.hidden,out,margin=a.margin,gamma0=a.gamma0,alpha=a.alpha,input_scale=a.input_scale,low_rank=a.rank,readout=a.readout,skip=a.skip,quantize_w=a.quantize,mismatch_sigma=a.mismatch_sigma,output_compliance=a.compliance,learn_margin=a.learn_margin,margin_min=a.margin_min); init_info=load_init_checkpoint(model,a.init_checkpoint,a.learn_margin,a.margin_min) if a.init_checkpoint else None; opt=torch.optim.AdamW(model.parameters(),lr=a.lr,weight_decay=a.wd); sched=torch.optim.lr_scheduler.CosineAnnealingLR(opt,a.epochs); print(json.dumps({'parameter_count':parameter_count(model),'target_params':a.target_params,'hidden':a.hidden,'rank':a.rank,'readout':a.readout,'skip':a.skip,'dataset_fallback':fallback,'thread_count':a.threads,'init_checkpoint':init_info}))
  use_yield=a.yield_lambda>0
  best=float('inf'); best_raw=float('inf'); best_epoch=-1; start_all=time.time(); max_caps=0; min_margin=float('inf'); curve=[]
  for epoch in range(a.epochs):
   start=time.time(); model.train(); order=torch.randperm(len(xt)); losses=[]; fwd=[]; caps=[]; residual=[]; gn={}; bwd_it=[]; bwd_res=[]; hubers=[]
+  # --yield-warmup E: ramp the yield penalty linearly from 0 over the first E epochs
+  lam_eff=a.yield_lambda*(min(1.0,(epoch+1)/float(a.yield_warmup)) if a.yield_warmup>0 else 1.0)
   for batch_index,ids in enumerate(order.split(a.batch)):
    if a.mismatch_train: model.set_die(a.seed+epoch*100000+batch_index,a.mismatch_sigma,components=a.mismatch_components.split(','),offset_sigma=a.mismatch_offset_sigma,sigmas=mismatch_sigmas)
    xb,yb=xt[ids],yt[ids]; opt.zero_grad(set_to_none=True); pred,info=model(xb,True,grad=a.grad,tol=a.tol,max_iter=a.max_iter); loss=F.huber_loss(pred,yb,delta=1.); hubers.append(float(loss.detach()))
    if use_yield and (batch_index % max(1,a.yield_every))==0:
     terms=yield_terms(model,a.yield_sigma,a.yield_delta,leak_sigma=a.yield_leak_sigma,kind=a.yield_kind,tau=a.yield_tau,alpha=a.yield_alpha,softplus_scale=a.yield_softplus_scale)
-    loss=loss+a.yield_lambda*terms['penalty']
+    loss=loss+lam_eff*terms['penalty']
    if a.margin_l1>0 and a.learn_margin:
     # "margin costs accuracy/bandwidth": a soft cost on the mean per-unit margin.
     loss=loss+a.margin_l1*model.margin_vector.mean()
@@ -293,7 +337,7 @@ def main(argv=None):
   if use_yield:
    with torch.no_grad(): terms=yield_terms(model,a.yield_sigma,a.yield_delta,leak_sigma=a.yield_leak_sigma,kind=a.yield_kind,tau=a.yield_tau,alpha=a.yield_alpha,softplus_scale=a.yield_softplus_scale)
    record['train_huber']=sum(hubers)/max(1,len(hubers))
-   record['yield_margin']=float(terms['margin']); record['phi']=float(terms['phi']); record['lambda_min']=float(terms['lambda_min']); record['yield_penalty']=float(a.yield_lambda*terms['penalty'])
+   record['yield_margin']=float(terms['margin']); record['phi']=float(terms['phi']); record['lambda_min']=float(terms['lambda_min']); record['yield_penalty']=float(lam_eff*terms['penalty']); record['yield_lambda_eff']=float(lam_eff)
    record['yield_kind']=terms['kind']
    if terms['nominal_lambda_min'] is not None: record['nominal_lambda_min']=float(terms['nominal_lambda_min']); record['nominal_margin']=float(terms['nominal_lambda_min']-terms['phi'])
   curve.append({k:v for k,v in record.items() if k!='grad_norms'})
@@ -312,7 +356,7 @@ def main(argv=None):
   with torch.no_grad(): zo,_=model.equilibrium(xo,a.tol,a.max_iter); po=model.predict_from_state(zo,xo)
   summary['test_ood_rmse_normalized']=float((po-yo).square().mean().sqrt()); summary['test_ood_rmse_raw']=float(rmse_raw(po,yo,stats))
  if use_yield:
-  summary['yield_config']={'lambda':a.yield_lambda,'sigma':a.yield_sigma,'leak_sigma':a.yield_leak_sigma if a.yield_leak_sigma is not None else a.yield_sigma,'delta':a.yield_delta,'kind':a.yield_kind,'alpha':a.yield_alpha,'tau':a.yield_tau,'every':a.yield_every,'softplus_scale':a.yield_softplus_scale}
+  summary['yield_config']={'lambda':a.yield_lambda,'sigma':a.yield_sigma,'leak_sigma':a.yield_leak_sigma if a.yield_leak_sigma is not None else a.yield_sigma,'delta':a.yield_delta,'kind':a.yield_kind,'alpha':a.yield_alpha,'tau':a.yield_tau,'every':a.yield_every,'softplus_scale':a.yield_softplus_scale,'warmup':a.yield_warmup}
  if a.eval_dies and a.eval_dies>0:
   sigmas=[float(s) for s in a.eval_sigmas.split(',') if s.strip()]
   summary['die_evaluation']=evaluate_dies(model,a,xtest,ytest,xt,yt,stats,rmse_raw,sigmas)

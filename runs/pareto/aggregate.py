@@ -21,6 +21,7 @@ Conventions used throughout (see ``cmos_mondeq/yield_bound.py``):
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
@@ -35,12 +36,38 @@ CKPT_DIR = os.path.join(RUN_DIR, 'ckpt')
 
 SIGMAS = [0.07, 0.116, 0.15, 0.20]
 DELTAS = [0.05, 0.01, 0.001]
-KINDS = ['split2', 'split', 'gaussian_taylor', 'worstcase_spectral']
+KINDS = ['split2', 'split', 'gaussian_taylor', 'worstcase_spectral', 'gauss_proxy']
 CERT_KIND = 'split2'          # the rigorous + tighter certificate family
+PROXY_KIND = 'gauss_proxy'    # NON-rigorous calibrated predictor (never a certificate)
+ARMS = ['U', 'Y', 'Y2a', 'Y2b', 'Y2c', 'Y2d']
+R2_ARMS = ['Y2a', 'Y2b', 'Y2c', 'Y2d']
 PHASE_DELTA = 0.01            # delta used for the phase-transition prediction
 CANONICAL_DELTA = 0.01        # delta used to flag certified points for arm U
 MGRID = [0.0, 0.25, 0.5, 0.75, 1.25]   # hypothetical margins for the root search
 JIT = 0.012                            # horizontal jitter for the arm-Y markers
+R2_STYLE = (('Y2a', 'tab:red', '^'), ('Y2b', 'tab:orange', 'D'), ('Y2c', 'tab:purple', 'v'),
+            ('Y2d', 'tab:brown', 'P'))
+_ARM_RE = re.compile(r'(?:^|_)(U|Y2a|Y2b|Y2c|Y2d|Y)(?:_|$)')
+_INIT_RE = re.compile(r'_m([0-9p]+)_s\d+\.pt$')
+
+
+def _arm_of(name):
+    """Arm label of a run name.
+
+    Round-1 runs are ``<arm>_<dataset>_...``; round-2 runs are prefixed with
+    ``R2_`` (``R2_Y2a_<dataset>_...``).
+    """
+    m = _ARM_RE.search(name)
+    return m.group(1) if m else name.split('_')[0]
+
+
+def _init_tag_of(args):
+    """Short tag of the checkpoint a run was initialised from (round 2)."""
+    init = args.get('init_checkpoint')
+    if not init:
+        return 'scratch'
+    m = _INIT_RE.search(os.path.basename(init))
+    return ('m' + m.group(1)) if m else 'init'
 
 # MLP references (bench/README.md, n=32 rows; test RMSE raw, mean of seeds 0-2)
 MLP_REFERENCE = {
@@ -91,6 +118,11 @@ def _spearman(a, b):
 def _fmt_cfg(r):
     if r['arm'] == 'U':
         return 'm%g' % r['margin']
+    if r['arm'].startswith('Y2'):
+        # round-2 arms: the starting point (arm-U checkpoint) is part of the
+        # configuration, so it has to be part of the label
+        return '%s_d%g_l%g' % (r.get('init_tag') or 'scratch', r['yield_delta'],
+                               r['yield_lambda'])
     return 'd%g_l%g' % (r['yield_delta'], r['yield_lambda'])
 
 
@@ -167,6 +199,32 @@ def cert_worker(name):
                             yb.phi(model, sigma, delta, leak_sigma=sigma, kind=kind))
                     except Exception as exc:
                         out['phi'][kind][key] = None
+
+        # ---------------- gauss_proxy calibration (non-rigorous predictor)
+        # Monte-Carlo the eigenvalue deficit  lambda_min(M_nominal) - lambda_min(M_die)
+        # and compare its 1-delta quantile with the proxy's Phi.
+        for sigma in (0.116,):
+            delta = 0.01
+            try:
+                phi_gp = float(yb.phi(model, sigma, delta, leak_sigma=sigma,
+                                      kind='gauss_proxy'))
+                nom = yb.nominal_operator(model)
+                lam_nom = float(torch.linalg.eigvalsh((nom + nom.T) / 2).min())
+                vals = []
+                for s in range(1000):
+                    model.set_die(700000 + s, sigma, leak_sigma=sigma, components='W,leak')
+                    R = yb.realized_operator(model)
+                    vals.append(float(torch.linalg.eigvalsh((R + R.T) / 2).min()))
+                model.clear_die()
+                arr = np.asarray(vals)
+                out['proxy_calib'] = {
+                    'sigma': sigma, 'delta': delta, 'phi_gauss_proxy': phi_gp,
+                    'q_deficit': float(np.quantile(lam_nom - arr, 1.0 - delta)),
+                    'lam_nom': lam_nom, 'empirical_yield': float((arr > 0).mean()),
+                    'max_deficit': float((lam_nom - arr).max()),
+                }
+            except Exception as exc:
+                out['errors'].append('proxy_calib: %s' % exc)
 
         # ---------------- allocation / operator statistics
         mv = model.margin_vector.detach().double()
@@ -281,11 +339,14 @@ def collect_runs():
         a = s['args']
         rec = {
             'name': name, 'dataset': a['dataset'], 'seed': a['seed'],
-            'arm': name.split('_')[0],
+            'arm': _arm_of(name),
             'margin': a.get('margin'), 'learn_margin': bool(a.get('learn_margin', False)),
             'margin_min': a.get('margin_min', 0.0), 'margin_l1': a.get('margin_l1', 0.0),
             'yield_lambda': a.get('yield_lambda', 0.0), 'yield_delta': a.get('yield_delta'),
             'yield_kind': a.get('yield_kind'), 'lr': a.get('lr'), 'epochs': a.get('epochs'),
+            'init_checkpoint': a.get('init_checkpoint'),
+            'init_tag': _init_tag_of(a),
+            'yield_warmup': a.get('yield_warmup', 0),
             'test_rmse_normalized': s.get('test_rmse_normalized'),
             'test_rmse_raw': s.get('test_rmse_raw'),
             'best_val_rmse_normalized': s.get('best_val_rmse_normalized'),
@@ -331,6 +392,8 @@ def group(runs):
             'margin': r['margin'], 'yield_delta': r['yield_delta'],
             'yield_lambda': r['yield_lambda'], 'learn_margin': r['learn_margin'],
             'margin_min': r['margin_min'], 'margin_l1': r['margin_l1'],
+            'yield_kind': r.get('yield_kind'), 'init_tag': r.get('init_tag'),
+            'lr': r.get('lr'), 'epochs': r.get('epochs'),
             'runs': []})
         g['runs'].append(r)
     for key, g in groups.items():
@@ -391,6 +454,17 @@ def attach(groups, cert_map):
                                      .get('learn_margin', False))
         alloc['per_unit'] = [((cert_map.get(r['name']) or {}).get('allocation') or {})
                              .get('per_unit') for r in rs]
+        calib = {}
+        for f in ('phi_gauss_proxy', 'q_deficit', 'lam_nom', 'empirical_yield',
+                  'max_deficit'):
+            calib[f] = _ms([((cert_map.get(r['name']) or {}).get('proxy_calib') or {}).get(f)
+                            for r in rs])
+        calib['ratio_phi_over_q'] = _ms([
+            ((cert_map.get(r['name']) or {}).get('proxy_calib') or {}).get('phi_gauss_proxy') /
+            ((cert_map.get(r['name']) or {}).get('proxy_calib') or {}).get('q_deficit')
+            if ((cert_map.get(r['name']) or {}).get('proxy_calib') or {}).get('q_deficit')
+            else None for r in rs])
+        g['proxy_calib'] = calib
         g['allocation'] = alloc
         # phase analysis (arm U only)
         ph = {}
@@ -422,7 +496,8 @@ def selectivity_analysis(D, sigma=0.116, delta=0.01):
     n = 32
     z = float(ndtri(1.0 - delta / n))
     out = {'z': z, 'sigma': sigma, 'delta': delta}
-    for arm in ('U', 'Y'):
+    arms = [a for a in ARMS if any(g['arm'] == a for g in D.get('groups', []))]
+    for arm in arms:
         rows = []
         for g in D.get('groups', []):
             if g['arm'] != arm:
@@ -586,6 +661,58 @@ def dominance_analysis(groups, ds, sigma):
                                                       if r['arm'] == 'Y')}
 
 
+def dominance_all(groups, ds, sigma, arms=ARMS):
+    """Pareto dominance between every pair of arms at one sigma.
+
+    A configuration ``a`` dominates ``b`` when it has a **higher** empirical
+    yield and a **lower** nominal test RMSE (raw) than ``b``.
+    """
+    def pts(arm):
+        out = []
+        for g in groups.values():
+            if g['dataset'] != ds or g['arm'] != arm:
+                continue
+            y = g['per_sigma']['%g' % sigma]['empirical_yield']['mean']
+            r = g['test_rmse_raw']['mean']
+            if y is None or r is None:
+                continue
+            out.append({'config': g['config'], 'arm': arm, 'yield': y, 'rmse': r,
+                        'margin': g['margin'], 'yield_delta': g['yield_delta'],
+                        'yield_lambda': g['yield_lambda']})
+        return out
+
+    P = {a: pts(a) for a in arms}
+
+    def dom(a, b):
+        return (a['yield'] >= b['yield'] and a['rmse'] <= b['rmse'] and
+                (a['yield'] > b['yield'] or a['rmse'] < b['rmse']))
+
+    out = {'arms': [a for a in arms if P[a]], 'pair': {}, 'rows': []}
+    allpts = [p for a in out['arms'] for p in P[a]]
+    out['front'] = [{'arm': p['arm'], 'config': p['config'], 'yield': p['yield'],
+                     'test_rmse_raw': p['rmse']} for p in pareto_front(allpts)]
+    for a in out['arms']:
+        for b in out['arms']:
+            if a == b:
+                continue
+            doms = [(pa, pb) for pb in P[b] for pa in P[a] if dom(pa, pb)]
+            n_dom = len(set(id(pb) for pa, pb in doms))
+            out['pair']['%s>%s' % (a, b)] = {
+                'a_dominates_b_all': bool(P[b]) and n_dom == len(P[b]),
+                'a_dominates_b_any': bool(n_dom),
+                'n_b_dominated': n_dom, 'n_b': len(P[b]),
+                'a_dominates_b_configs': sorted(set(pa['config'] for pa, pb in doms)),
+                'b_configs_dominated': sorted(set(pb['config'] for pa, pb in doms)),
+            }
+    for a in out['arms']:
+        for p in P[a]:
+            d = sorted(set(q['config'] for q in P.get('U', []) if dom(q, p)))
+            out['rows'].append({'arm': a, 'config': p['config'], 'yield': p['yield'],
+                                'test_rmse_raw': p['rmse'],
+                                'dominated_by_U': bool(d), 'dominating_U': d})
+    return out
+
+
 def phase_transition(groups, ds, sigma):
     """Empirical yield-0.5 crossing for arm U + certificate predictions."""
     us = sorted([g for g in groups.values() if g['dataset'] == ds and g['arm'] == 'U'],
@@ -699,6 +826,25 @@ def make_figures(groups, out_dir):
                 if rec['certified_all']:
                     ax.plot([xj], [r], mk, mfc='none', mec='k', mew=1.8, ms=14, ls='none',
                             zorder=5)
+            # round-2 arms: one colour / marker per arm
+            for arm, col, mk in R2_STYLE:
+                rg = sorted([g for g in groups.values()
+                             if g['dataset'] == ds and g['arm'] == arm],
+                            key=lambda g: (g.get('init_tag') or '', g['yield_delta'] or 0,
+                                           g['yield_lambda'] or 0))
+                for gi, g in enumerate(rg):
+                    y = g['per_sigma'][sg]['empirical_yield']['mean']
+                    r = g['test_rmse_raw']['mean']
+                    if y is None or r is None:
+                        continue
+                    xj = y + JIT * (gi - (len(rg) - 1) / 2.0) / max(1, len(rg) - 1) * 2.0
+                    ax.errorbar(xj, r, xerr=g['per_sigma'][sg]['empirical_yield']['std'] or 0.,
+                                yerr=g['test_rmse_raw']['std'] or 0., fmt=mk, color=col,
+                                ls='none', capsize=3, ms=8, mec='0.35', mew=.8, zorder=4)
+                    rec = g['cert_slack'][CERT_KIND]['%s|%g' % (sg, g['yield_delta'])]
+                    if rec['certified_all']:
+                        ax.plot([xj], [r], mk, mfc='none', mec='k', mew=1.8, ms=14, ls='none',
+                                zorder=5)
             # annotate the arm-U line with its margin
             for g in ug:
                 y = g['per_sigma'][sg]['empirical_yield']['mean']
@@ -718,6 +864,11 @@ def make_figures(groups, out_dir):
                           label='arm U (uniform scalar margin)'),
                    Line2D([], [], color='0.3', marker='o', ls='none', ms=14, mfc='none',
                           mec='k', mew=1.8, label='split2-certified (delta: own for arm Y, 0.01 for arm U)')]
+        for arm, col, mk in R2_STYLE:
+            if not any(g['arm'] == arm for g in groups.values()):
+                continue
+            handles.append(Line2D([], [], color=col, marker=mk, ls='none',
+                                  label='arm %s (round 2)' % arm))
         for di, d in enumerate(sorted(set(g['yield_delta'] for g in groups.values()
                                           if g['arm'] == 'Y' and g['yield_delta'] is not None))):
             handles.append(Line2D([], [], color=plt.get_cmap('viridis')(
@@ -731,8 +882,9 @@ def make_figures(groups, out_dir):
         fig.legend(handles=handles, loc='lower center', ncol=4, fontsize=8,
                    bbox_to_anchor=(.5, -0.06))
         fig.suptitle('%s: yield vs nominal accuracy (arm U = uniform margin, '
-                     'arm Y = learnable per-unit margin + yield certificate).  '
-                     'Arm-Y markers are offset horizontally by at most +-0.012 for '
+                     'arm Y = learnable per-unit margin + yield certificate, '
+                     'Y2a/Y2b = round-2 fine-tunes of arm U, Y2c = round-2 from scratch).  '
+                     'Markers are offset horizontally by at most +-0.012 for '
                      'visibility (their yields coincide).' % ds, y=1.03)
         path = os.path.join(out_dir, 'pareto_%s.png' % ds)
         fig.tight_layout()
@@ -746,10 +898,12 @@ def make_figures(groups, out_dir):
         for ci, sigma in enumerate(SIGMAS):
             ax = axes[0][ci]
             sg = '%g' % sigma
-            for arm, col, mk in (('U', 'tab:blue', 'o'), ('Y', 'tab:green', 's')):
+            for arm, col, mk in (('U', 'tab:blue', 'o'), ('Y', 'tab:green', 's')) + tuple(
+                    (a, c, m) for a, c, m in R2_STYLE):
                 sel = sorted([g for g in groups.values() if g['dataset'] == ds and g['arm'] == arm],
                              key=lambda g: (g['margin'] if arm == 'U'
-                                            else (g['yield_delta'] or 0, g['yield_lambda'] or 0)))
+                                            else (g.get('init_tag') or '', g['yield_delta'] or 0,
+                                                  g['yield_lambda'] or 0)))
                 pre_x, pre_y, pre_e = [], [], []
                 post_x, post_y, post_e = [], [], []
                 for g in sel:
@@ -855,23 +1009,27 @@ def main(argv=None):
         summary['sweep_config'] = {}
 
     for ds in sorted(set(g['dataset'] for g in groups.values())):
+        arms = [a for a in ARMS
+                if any(g['dataset'] == ds and g['arm'] == a for g in groups.values())]
         d = {'groups': [groups[k] for k in sorted(groups.keys())
                         if groups[k]['dataset'] == ds],
              'mlp_reference': MLP_REFERENCE.get(ds, []),
+             'arms': arms,
              'best_at_yield': {}, 'certified': {}, 'dominance': {}, 'phase': {},
-             'margin_allocation': {}}
+             'dominance_all': {}, 'margin_allocation': {}}
         for sigma in SIGMAS:
             k = '%g' % sigma
             d['best_at_yield'][k] = {}
             d['certified'][k] = {}
-            for arm in ('U', 'Y'):
+            for arm in arms:
                 d['best_at_yield'][k][arm] = best_at_yield(groups, ds, arm, sigma, 0.99)
                 d['certified'][k][arm] = {
                     'delta_%g' % delta: certified_configs(groups, ds, arm, sigma, delta)
                     for delta in DELTAS}
             d['dominance'][k] = dominance_analysis(groups, ds, sigma)
+            d['dominance_all'][k] = dominance_all(groups, ds, sigma, arms)
             d['phase'][k] = phase_transition(groups, ds, sigma)
-        for arm in ('U', 'Y'):
+        for arm in arms:
             vals = {}
             for g in d['groups']:
                 if g['arm'] != arm:

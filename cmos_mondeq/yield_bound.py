@@ -194,6 +194,42 @@ def _certified_rho(sigma, T, P=40, cells=20000):
     return max(rs)*(1+1e-9),bound,var,ups,los
 
 
+def _gauss_proxy_components(model, sigma, delta, leak_sigma=None, smooth_tau=None):
+    """NON-RIGOROUS calibrated Gaussian predictor of the eigenvalue deficit.
+
+    This is **not** a certificate and must never be reported as one.  It is a
+    cheap, differentiable surrogate for the size of the mismatch perturbation,
+    built from the Gaussian (linearised) picture of the log-normal mismatch
+    model:
+
+        Phi = z * max_i sqrt(sigma_l^2 gamma_i^2 + sigma^2 (s_max W_ii)^2)
+              + 2 * nu_off,
+        nu_off = sigma * max_i sqrt( sum_{j != i} s_max^2 (W_ij^2 + W_ji^2) / 4 ),
+
+    where ``z = Phi_N^{-1}(1 - delta/(2n))`` is the union-bound quantile over the
+    ``n`` diagonal coordinates and ``2 nu_off`` is the semicircle-law spectral
+    edge of the off-diagonal perturbation.  The quantity is a *predictor* of the
+    deficit ``lambda_min(M_nominal) - lambda_min(M_die)`` (and hence of the
+    smallest safe margin), calibrated against the empirical 1-delta quantile of
+    that deficit; it is **not** a rigorous upper bound on it.
+    """
+    w, g = _nominal(model)
+    n = model.n
+    s = float(sigma)
+    sl = s if leak_sigma is None else float(leak_sigma)
+    # z = Phi_N^{-1}(1 - delta/(2n)) = sqrt(2) * erfinv(1 - delta/n)
+    z = math.sqrt(2.0) * torch.erfinv(
+        torch.as_tensor(1.0 - delta / n, dtype=w.dtype, device=w.device))
+    diag_sd = torch.sqrt((sl * g).square() +
+                         (s * model.s_max * torch.diagonal(w)).square() + 1e-30)
+    amax = _smoothmax(diag_sd, smooth_tau)
+    off = w - torch.diag(torch.diagonal(w))
+    row_var = ((s * model.s_max / 2) ** 2) * (off.square() + off.T.square()).sum(dim=1)
+    nu = torch.sqrt(row_var.clamp_min(0.0) + 1e-30)
+    nu_off = _smoothmax(nu, smooth_tau)
+    return z * amax + 2.0 * nu_off
+
+
 def _split2_components(model, sigma, delta, leak_sigma=None, smooth_tau=None):
     """Split certificate with an additional bounded-moment Bernstein candidate.
 
@@ -226,13 +262,20 @@ def phi(model, sigma, delta, leak_sigma=None, kind='split', smooth_tau=None):
 
     gaussian_taylor and bernstein are rigorous comparison bounds. bvh is
     an unverified sharp-scaling proxy and is not a certificate. proxy is likewise
-    non-rigorous and intended only for tightness plots.
+    non-rigorous and intended only for tightness plots.  gauss_proxy is a
+    NON-RIGOROUS calibrated Gaussian *predictor* of the eigenvalue deficit
+    (see ``_gauss_proxy_components``): it is useful as a differentiable
+    training objective and as a calibrated predictor of the required margin,
+    but it is NOT a certificate and its slack must not be read as one.
     """
     if not 0 < delta < 1: raise ValueError('delta must be in (0,1)')
-    allowed = {'split','split2','bernstein','gaussian_taylor','bvh','proxy','worstcase_spectral','worstcase_frobenius'}
+    allowed = {'split','split2','bernstein','gaussian_taylor','bvh','proxy','worstcase_spectral','worstcase_frobenius','gauss_proxy'}
     if kind not in allowed: raise ValueError('unknown kind')
     w,g=_nominal(model); s=float(sigma); sl=s if leak_sigma is None else float(leak_sigma); n=model.n
     T=truncation_threshold(n,delta)
+    if kind=='gauss_proxy':
+        # non-rigorous calibrated predictor (never a certificate)
+        return _gauss_proxy_components(model,s,delta,sl,smooth_tau)
     if kind.startswith('worstcase'):
         ew=math.expm1(s*T); el=math.expm1(sl*T)
         if kind=='worstcase_spectral':
@@ -271,9 +314,18 @@ def phi(model, sigma, delta, leak_sigma=None, kind='split', smooth_tau=None):
 
 
 def yield_margin(model, sigma, delta, leak_sigma=None, kind='split', smooth_tau=None):
-    """Certified lower margin for split, Bernstein, and Gaussian-Taylor kinds."""
+    """Certified lower margin for split, Bernstein, and Gaussian-Taylor kinds.
+
+    For ``gauss_proxy`` the returned value is the *predicted* slack
+    ``lambda_min(M_nominal) - Phi_gauss_proxy``; it is a calibrated predictor,
+    NOT a certificate.
+    """
     s=float(sigma); sl=s if leak_sigma is None else float(leak_sigma)
     w,g=_nominal(model)
+    if kind=='gauss_proxy':
+        bound=_gauss_proxy_components(model,s,delta,sl,smooth_tau)
+        nom=nominal_operator(model)
+        return torch.linalg.eigvalsh((nom+nom.T)/2).min()-bound
     if kind in {'split','split2'}:
         component_fn=_split_components if kind=='split' else _split2_components
         bound,mean,_=component_fn(model,s,delta,sl,smooth_tau)

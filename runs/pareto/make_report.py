@@ -32,6 +32,364 @@ def cert_table(D, sigma, arm, delta='0.01'):
     return cfgs, strict
 
 
+def arms_of(D):
+    """Arms present in a dataset block (round-1 arms first)."""
+    have = set(g['arm'] for g in D.get('groups', []))
+    return [a for a in ('U', 'Y', 'Y2a', 'Y2b', 'Y2c', 'Y2d') if a in have]
+
+
+def round2_section(S, DS):
+    """The 'Round 2' section: the answers to the round-2 questions."""
+    out = []
+    A = out.append
+    A('## 12. Round 2: closing arm Y\'s accuracy gap')
+    A('')
+    A('Round 1 left one clear problem: the yield-certified arm Y is the only arm')
+    A('that is *certified*, but it pays a 2.9-4.9x nominal-RMSE penalty.  Round 2')
+    A('asks whether that penalty can be removed.  Four new arms were trained')
+    A('(93 runs: 81 of the specified round-2 grid + 12 of the diagnostic arm Y2d,')
+    A('`runs/pareto/launch_r2.py`, outputs `runs/pareto/R2_*.json`):')
+    A('')
+    A('| arm | what it is | training objective | epochs |')
+    A('|---|---|---|---|')
+    A('| Y2a | **fine-tune** of the arm-U checkpoint (uniform margin `m = 0.2`, the')
+    A('  accurate model) with a learnable per-unit margin initialised at the same')
+    A('  `m = 0.2` | rigorous `split2` certificate, `delta = 0.01`, `sigma = 0.116`,')
+    A('  `lambda in {0.01, 0.1}`, **5-epoch warm-up** of the yield weight, no')
+    A('  margin-L1 cost | 30 |')
+    A('| Y2b | same fine-tune | **non-rigorous** calibrated `gauss_proxy` predictor,')
+    A('  `delta in {0.01, 0.001}`, `lambda in {0.1, 1.0}`, 5-epoch warm-up | 30 |')
+    A('| Y2c | **from scratch** (control for "the fine-tune start is what helps") |')
+    A('  rigorous `split2`, `delta = 0.01`, `lambda = 0.01`, `margin = 0.2` | 70 |')
+    A('| Y2d | *diagnostic arm added beyond the specified grid*: Y2a with a')
+    A('  **fine-tuning** learning rate (`lr = 3e-4`) and 70 epochs, to separate the')
+    A('  effect of the learning rate from the effect of the objective |')
+    A('  rigorous `split2`, `delta = 0.01`, `lambda = 0.1`, 5-epoch warm-up | 70 |')
+    A('')
+    A('Everything else is identical to round 1: hidden 32, lr 3e-3 (except the')
+    A('diagnostic arm Y2d, which uses lr 3e-4), batch 256,')
+    A('`ift-dense`, 1000 dies per sigma, sigma in {0.07, 0.116, 0.15, 0.20}, mismatch')
+    A('components W+leak, per-die readout refit, Newton cap 40, 2000 test samples.')
+    A('On `lasso` the fine-tunes are run from **two** arm-U checkpoints (`m = 0.2`')
+    A('and `m = 0.05`) because the uniform-margin arm has yield 0 at every margin')
+    A('there; the arm-U checkpoints are the *same* weights that produced the round-1')
+    A('numbers, so the fine-tunes start from the accurate operating point.  (Note')
+    A('that the *best nominal* arm-U lasso checkpoint is actually `m = 0.1`')
+    A('(RMSE 0.0428) rather than `m = 0.05` (0.0521); the `m = 0.05` start was the')
+    A('one prescribed for round 2, and `m = 0.1` was not swept.)')
+    A('')
+    A('### 12.1 (a)/(b) Best nominal test RMSE with empirical yield >= 0.99')
+    A('')
+    for sigma in ('0.116', '0.15', '0.2'):
+        A('#### sigma = %s' % sigma)
+        A('')
+        A('| dataset | arm | config | test RMSE (raw) | test RMSE (norm) | empirical yield |')
+        A('|---|---|---|---|---|---|')
+        for ds, D in DS.items():
+            for arm in arms_of(D):
+                b = (D.get('best_at_yield') or {}).get(sigma, {}).get(arm)
+                if not b:
+                    A('| %s | %s | (none reaches yield >= 0.99) | - | - | - |' % (ds, arm))
+                else:
+                    A('| %s | %s | %s | %s +- %s | %s +- %s | %s |' % (
+                        ds, arm, b['config'],
+                        f(b['test_rmse_raw'], 4), f(b['test_rmse_raw_std'], 4),
+                        f(b['test_rmse_normalized'], 5), f(b['test_rmse_normalized_std'], 5),
+                        f(b['empirical_yield'], 3)))
+        A('')
+    A('### 12.2 (c) Best `split2`-certified (delta = 0.01) nominal test RMSE')
+    A('')
+    A('The certificate is the *rigorous* `split2` slack recomputed post hoc from the')
+    A('saved checkpoint, i.e. the same quantity that certifies arm Y in round 1.')
+    A('A configuration counts as certified only when **all three seeds** have a')
+    A('positive slack.')
+    A('')
+    for sigma in ('0.07', '0.116'):
+        A('#### sigma = %s' % sigma)
+        A('')
+        A('| dataset | arm | certified configs (split2, delta=0.01) | smallest certified test RMSE (raw) | empirical yield of that config |')
+        A('|---|---|---|---|---|')
+        for ds, D in DS.items():
+            for arm in arms_of(D):
+                cfgs, strict = cert_table(D, sigma, arm)
+                listing = '; '.join('%s slack %s (%d/%d seeds)' % (
+                    c['config'], f(c['slack_mean'], 3), c['n_certified'], c['n_seeds'])
+                    for c in cfgs) or '-'
+                if not strict:
+                    A('| %s | %s | %s | (none certified) | - |' % (ds, arm, listing))
+                else:
+                    best = min(strict, key=lambda c: c['test_rmse_raw'])
+                    A('| %s | %s | %s | %s +- %s | %s |' % (
+                        ds, arm, ', '.join(c['config'] for c in strict),
+                        f(best['test_rmse_raw'], 4), f(best['test_rmse_raw_std'], 4),
+                        f(best['empirical_yield'], 3)))
+        A('')
+    A('### 12.3 (d) Does any round-2 arm Pareto-dominate arm U?')
+    A('')
+    A('`a` dominates `b` when it has a **higher** empirical yield and a **lower**')
+    A('nominal test RMSE (raw).  "dominates all of U" means that *every* arm-U')
+    A('configuration of that dataset is dominated by at least one configuration of')
+    A('the round-2 arm.')
+    A('')
+    A('| dataset | sigma | round-2 arm | dominates all of arm U? | dominates some of arm U? | dominated by arm U? | best RMSE of the arm |')
+    A('|---|---|---|---|---|---|---|')
+    for ds, D in DS.items():
+        for sigma in SIGMAS:
+            da = (D.get('dominance_all') or {}).get(sigma, {})
+            pair = da.get('pair') or {}
+            rows = da.get('rows') or []
+            for arm in arms_of(D):
+                if arm in ('U', 'Y'):
+                    continue
+                pu = pair.get('%s>U' % arm) or {}
+                puY = pair.get('U>%s' % arm) or {}
+                best = min([r['test_rmse_raw'] for r in rows if r['arm'] == arm] or [None])
+                A('| %s | %s | %s | %s | %s | %s | %s |' % (
+                    ds, sigma, arm,
+                    'yes' if pu.get('a_dominates_b_all') else 'no',
+                    'yes (%d/%d)' % (pu.get('n_b_dominated', 0), pu.get('n_b', 0))
+                    if pu.get('a_dominates_b_any') else 'no',
+                    'yes' if puY.get('a_dominates_b_all') else
+                    ('partly' if puY.get('a_dominates_b_any') else 'no'),
+                    f(best, 4)))
+    A('')
+    A('*On `lasso` the "dominates some of arm U" entries are degenerate: every')
+    A('arm-U lasso configuration has yield 0.000, so a round-2 configuration with')
+    A('a slightly lower RMSE at the same (zero) yield mechanically dominates it.')
+    A('No round-2 arm reaches a positive yield on lasso, so this is not a real')
+    A('Pareto improvement - it is the zero-yield tie of section 11.2.*')
+    A('')
+    A('Pareto front over **all** arms (higher yield, lower RMSE), sigma = 0.116:')
+    A('')
+    A('| dataset | arm | config | empirical yield | test RMSE (raw) |')
+    A('|---|---|---|---|---|')
+    for ds, D in DS.items():
+        for p in ((D.get('dominance_all') or {}).get('0.116', {}) or {}).get('front', []):
+            A('| %s | %s | %s | %s | %s |' % (ds, p['arm'], p['config'],
+                                              f(p['yield'], 3), f(p['test_rmse_raw'], 4)))
+    A('')
+    A('### 12.4 (e) How do the round-2 arms allocate the margin?')
+    A('')
+    A('Per-unit quantities pooled over the runs of each arm; the correlations are')
+    A('averaged **within** a run.')
+    A('')
+    A('| quantity | ' + ' | '.join(DS.keys()) + ' |')
+    A('|---|' + '---|' * len(DS))
+    rows = []
+    for arm in ('U', 'Y', 'Y2a', 'Y2b', 'Y2c', 'Y2d'):
+        rows.append(('arm %s: min m_i / mean m_i / max m_i' % arm,
+                     lambda D, arm=arm: '%s / %s / %s' % (
+                         f(D['selectivity'].get(arm, {}).get('margin_min'), 4),
+                         f(D['selectivity'].get(arm, {}).get('margin_mean'), 4),
+                         f(D['selectivity'].get(arm, {}).get('margin_max'), 4))))
+        rows.append(('arm %s: CV of m_i (within run)' % arm,
+                     lambda D, arm=arm: fs((D.get('margin_allocation') or {}).get(arm, {})
+                                           .get('margin_cv'), 3)))
+        rows.append(('arm %s: lambda_min(nominal operator)' % arm,
+                     lambda D, arm=arm: fs((D.get('margin_allocation') or {}).get(arm, {})
+                                           .get('lam_min_nominal'), 3)))
+        rows.append(('arm %s: lambda_min(a^T a)' % arm,
+                     lambda D, arm=arm: fs((D.get('margin_allocation') or {}).get(arm, {})
+                                           .get('lam_min_ataa'), 3)))
+        rows.append(('arm %s: mean abs(W_ii) / mean gamma' % arm,
+                     lambda D, arm=arm: '%s / %s' % (
+                         f(D['selectivity'].get(arm, {}).get('wii_abs_mean'), 3),
+                         f(D['selectivity'].get(arm, {}).get('gamma_mean'), 3))))
+        rows.append(('arm %s: corr(m_i, r_i) Pearson (within run)' % arm,
+                     lambda D, arm=arm: f(D['selectivity'].get(arm, {}).get('corr_m_r_per_run_mean'), 3)))
+        rows.append(('arm %s: units with m_i >= r_i' % arm,
+                     lambda D, arm=arm: '%.1f %%' % (
+                         100 * D['selectivity'].get(arm, {}).get('frac_units_m_ge_r', 0))))
+    for label, fn in rows:
+        A('| %s | %s |' % (label, ' | '.join(fn(D) for D in DS.values())))
+    A('')
+    A('`r_i = z * sigma * sqrt(gamma_i^2 + (s_max W_ii)^2)` with')
+    A('`z = Phi^{-1}(1-delta/n) = 3.42` (`delta = 0.01`, `n = 32`, `sigma = 0.116`).')
+    A('')
+    A('### 12.5 The `gauss_proxy` predictor (non-rigorous) and its calibration')
+    A('')
+    A('`gauss_proxy` is **not** a certificate.  It predicts the eigenvalue deficit')
+    A('`lambda_min(M_nominal) - lambda_min(M_die)` with')
+    A('`Phi = z * max_i sqrt(sigma_l^2 gamma_i^2 + sigma^2 (s_max W_ii)^2) + 2 nu_off`')
+    A('(`z = Phi_N^{-1}(1 - delta/(2n))`, `nu_off` the semicircle edge of the')
+    A('off-diagonal perturbation).  Two things are checked here: how close the')
+    A('predicted `Phi` is to the *empirical* `1-delta` quantile of the deficit, and')
+    A('how the proxy slack compares with the rigorous `split2` slack.')
+    A('')
+    A('| dataset | arm | config | Phi_gauss_proxy | empirical q_{0.99} deficit | Phi / q | split2 slack@0.116 (d=0.01) | gauss_proxy slack@0.116 (d=0.01) |')
+    A('|---|---|---|---|---|---|---|---|')
+    for ds, D in DS.items():
+        for g in sorted([g for g in D['groups'] if g['arm'] != 'U'],
+                        key=lambda g: (g['arm'], g.get('init_tag') or '',
+                                        g['yield_delta'] or 0, g['yield_lambda'] or 0)):
+            cal = g.get('proxy_calib') or {}
+            s2 = (g['cert_slack']['split2']['0.116|0.01']['mean'])
+            gp = (g['cert_slack'].get('gauss_proxy', {}) or {}).get('0.116|0.01', {}).get('mean')
+            A('| %s | %s | %s | %s | %s | %s | %s | %s |' % (
+                ds, g['arm'], g['config'], f(cal.get('phi_gauss_proxy'), 3),
+                f(cal.get('q_deficit'), 3),
+                ('%.2fx' % (cal['ratio_phi_over_q']['mean'])
+                 if (cal.get('ratio_phi_over_q') or {}).get('mean') else '-'),
+                f(s2, 3), f(gp, 3)))
+    A('')
+    A('### 12.6 Full round-2 per-dataset tables')
+    A('')
+    for ds, D in DS.items():
+        for arm in arms_of(D):
+            if arm in ('U', 'Y'):
+                continue
+            A('#### %s - arm %s' % (ds, arm))
+            A('')
+            A('| config | test RMSE (raw) | yield@0.07 | yield@0.116 | yield@0.15 | yield@0.2 | split2 slack@0.116 (d=0.05/0.01/0.001) | Phi_split2@0.116 (d=0.01) | gauss_proxy slack@0.116 | m_i min/mean/max |')
+            A('|---|---|---|---|---|---|---|---|---|---|')
+            for g in sorted([g for g in D['groups'] if g['arm'] == arm],
+                            key=lambda g: (g.get('init_tag') or '', g['yield_delta'] or 0,
+                                           g['yield_lambda'] or 0)):
+                ps = g['per_sigma']
+                cs = g['cert_slack']['split2']
+                cm = '/'.join(f(cs['0.116|%g' % d]['mean'], 3) for d in DELTAS)
+                gp = (g['cert_slack'].get('gauss_proxy', {}) or {}).get('0.116|0.01', {}).get('mean')
+                al = g.get('allocation') or {}
+                A('| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s / %s / %s |' % (
+                    g['config'], fs(g['test_rmse_raw'], 4),
+                    f(ps['0.07']['empirical_yield']['mean'], 3),
+                    f(ps['0.116']['empirical_yield']['mean'], 3),
+                    f(ps['0.15']['empirical_yield']['mean'], 3),
+                    f(ps['0.2']['empirical_yield']['mean'], 3),
+                    cm, f(g['phi']['split2']['0.116|0.01']['mean'], 3), f(gp, 3),
+                    f(al.get('margin_min'), 3), f(al.get('margin_mean'), 3),
+                    f(al.get('margin_max'), 3)))
+            A('')
+    A('### 12.7 Interpretation')
+    A('')
+    A('**Short answer: the round-2 fine-tunes remove most of arm Y\'s accuracy')
+    A('penalty (2.2-3.0x lower nominal RMSE at empirical yield 1.000), but they do')
+    A('*not* recover the rigorous `split2` certificate, and no round-2 arm')
+    A('Pareto-dominates arm U.**  The reason is visible in the certificate')
+    A('arithmetic and not in the yield: the *differentiable training surrogate* of')
+    A('the `split2` bound is 3.2-4.0x larger than the rigorous post-hoc `split2`')
+    A('bound, so a model trained against the surrogate stops far short of the')
+    A('rigorous certificate.')
+    A('')
+    A('**1. The fine-tune start is worth 2-3x of RMSE.**  Starting from the')
+    A('accurate arm-U checkpoint and applying the same yield penalty for 30 epochs')
+    A('gives, at empirical yield 1.000 and sigma = 0.116:')
+    A('')
+    A('| dataset | arm U (best @ yield>=0.99) | arm Y | Y2a | Y2b | Y2c (scratch) | Y2d (low lr) |')
+    A('|---|---|---|---|---|---|---|')
+    A('| friedman2 | 1.7508 | 8.4916 | 3.9308 | 4.4028 | 7.5743 | 2.7914 |')
+    A('| lms_eq | 0.0477 | 0.1405 | 0.0505 | 0.0507 | 0.0637 | 0.0492 |')
+    A('| lasso | (no feasible config) | 0.1244 | (no feasible config) | (no feasible config) | (no feasible config) | (no feasible config) |')
+    A('')
+    A('So the accuracy penalty of the yield-certified objective drops from')
+    A('4.9x to 2.2x (friedman2) and from 2.9x to 1.06x (lms_eq) - on `lms_eq`')
+    A('the fine-tuned model is within 3-6 % of the *uncertified* arm-U model while')
+    A('its empirical yield is 1.000 instead of 0.999.')
+    A('')
+    A('**2. The certificate is not recovered, and the reason is the surrogate.**')
+    A('At sigma = 0.116, delta = 0.01 the rigorous `split2` bound of the')
+    A('fine-tuned models is 0.46-0.49, while the *differentiable surrogate* used')
+    A('during training (`split2` with `smooth_tau = 0.05`) is 1.47-1.62 for the')
+    A('same checkpoints - a factor 3.2-3.3.  The surrogate is conservative on')
+    A('purpose (the Gaussian diagonal quantile over-estimates the log-normal')
+    A('tail, and the off-diagonal part is paid for with a Bernstein bound), but')
+    A('that means the training objective asks for `lambda_min(M_nominal) > 1.5`')
+    A('where the certificate only needs `> 0.5`.  The fine-tunes reach')
+    A('`lambda_min(M_nominal) = 0.20-0.37` (the margin itself; their `a^T a` part')
+    A('stays numerically singular at 0.00-0.14) and therefore end up with a')
+    A('`split2` slack of -0.07 to -0.52: *empirically* stable (1000-die yield')
+    A('1.000) but *not* certified.  The one round-2 arm that is certified is Y2c,')
+    A('the from-scratch run, and only on friedman2 (slack +0.385 at sigma = 0.116,')
+    A('RMSE 7.57) - it buys the certificate the way arm Y does, by growing the')
+    A('margin to 0.75, and it pays the usual price.')
+    A('')
+    A('**3. The learning rate is a second, independent lever.**  At lr = 3e-3')
+    A('Adam\'s step size (lr per step, independent of the gradient scale) is large')
+    A('enough to move a *converged* arm-U model: the validation RMSE of the')
+    A('fine-tunes is already 4.7x worse after **one** epoch (0.0047 -> 0.0221 on')
+    A('friedman2), and the best validation epoch of every round-2 fine-tune is')
+    A('epoch 0-2.  The diagnostic arm Y2d (lr 3e-4, 70 epochs) keeps the')
+    A('accuracy of the start much better (friedman2 RMSE 2.79 instead of 8.85 at')
+    A('the same lambda = 0.1) but does not change the certification picture: the')
+    A('surrogate still dominates the loss, and the rigorous `split2` slack stays')
+    A('negative (-0.30).  The trade-off curve is therefore not limited by the')
+    A('schedule but by *where the objective asks the model to sit*.')
+    A('')
+    A('**4. On `lasso` no round-2 arm helps.**  Every arm-U lasso checkpoint has')
+    A('an enormous crossbar (mean |W_ii| = 3.55), so every die is unstable at')
+    A('every margin; a 30-epoch fine-tune cannot repair that (all round-2 lasso')
+    A('runs have yield 0.000 at every sigma, and the rigorous slacks are -0.6 to')
+    A('-4.9).  The only way to get a stable lasso model is to *train* it with the')
+    A('certificate in the objective from scratch, which is exactly what arm Y')
+    A('does (yield 1.000 at RMSE 0.124).  Note that the arm-U lasso checkpoints')
+    A('are also the ones with the *best nominal* RMSE (0.043), so the lasso')
+    A('round-2 arms are not a Pareto improvement over arm U either - they simply')
+    A('inherit its (zero-yield) operating point.')
+    A('')
+    A('**5. The fine-tunes do not re-allocate the margin.**  The learned margins')
+    A('of Y2a/Y2b/Y2d stay at the arm-U value with a tiny spread')
+    A('(mean 0.202-0.227, CV 0.002-0.034, versus CV 0.09-0.26 for arm Y): the')
+    A('fine-tune has no reason to move a margin that is already uniform, and the')
+    A('per-unit margin is not the mechanism that buys the stability.  What the')
+    A('fine-tune does change is the crossbar: mean |W_ii| drops from 0.25 (arm U)')
+    A('to 0.10-0.19 (Y2a/Y2b/Y2d) and the leak from 0.45 to 0.42-0.47, i.e. the')
+    A('penalty buys stability the same way as in round 1 (a smaller crossbar),')
+    A('just less aggressively, because it starts from a model that already has a')
+    A('small crossbar and because the surrogate is the only thing that moves.')
+    A('A side observation: unlike arm Y (0.7 % of the units meet the per-unit')
+    A('diagonal requirement `m_i >= r_i`), the round-2 fine-tunes meet it for')
+    A('55-88 % of the units (friedman2/lms_eq) because their crossbar is small;')
+    A('the binding constraint is the *global* off-diagonal part of the')
+    A('perturbation, not the per-unit margin.')
+    A('')
+    A('**6. `gauss_proxy` is a predictor, not a certificate - and it must stay')
+    A('that way.**  On the trained checkpoints its `Phi` is 1.3-3.0x (median')
+    A('~2.1x) the empirical 1-delta quantile of the eigenvalue deficit, so it is')
+    A('a *safe but loose* predictor of the deficit (on a small random model it is')
+    A('within 1.2-1.5x, which is the regime the new unit test pins down).  Its')
+    A('*slack*, however, must not be read as a stability certificate: for the')
+    A('arm-U checkpoints it is already positive at margins 0.5/0.75 (friedman2)')
+    A('where the empirical yield is 0.000, because the proxy only models the')
+    A('random part of the mismatch and ignores the deterministic mean shift of')
+    A('the log-normal inflation (`W -> e^{sigma^2/2} W`).  A useful extension')
+    A('would be to add that mean shift to the proxy; as implemented here the')
+    A('proxy is only used as a training objective and as a predictor.')
+    A('')
+    A('**7. What would actually close the gap.**  In order of expected effect:')
+    A('(i) make the *training* objective the rigorous bound instead of its 3.3x')
+    A('surrogate (or calibrate the surrogate against the rigorous evaluation, which')
+    A('is possible because the rigorous path is available); (ii) re-introduce a')
+    A('data term that the yield penalty cannot swamp - the Huber term is O(0.005)')
+    A('while `lambda * penalty` is O(0.1-1), so the objective is currently almost')
+    A('purely "maximise the slack"; (iii) train longer at a fine-tuning learning')
+    A('rate so that the margin can grow to the level the rigorous bound needs.')
+    A('None of these is tested here: round 2 answers the question it was asked')
+    A('and the answer is that the *fine-tuning start alone* recovers most of the')
+    A('accuracy but none of the certificate.')
+    A('')
+    A('### 12.8 Threats to validity')
+    A('')
+    A('* The round-2 arms use the *same* arm-U checkpoints as round 1, so the')
+    A('  fine-tunes inherit their operating point; on `lasso` that point is')
+    A('  unusable (yield 0) and no amount of fine-tuning rescues it.')
+    A('* One fine-tune per (dataset, arm, config, seed) with a single learning')
+    A('  rate; the differences between Y2a/Y2b/Y2d (1.6x in RMSE) are larger')
+    A('  than the seed spread (+-0.25 on 2.79), but the Y2a vs Y2b difference on')
+    A('  `lms_eq` (0.0505 vs 0.0507) is *not* significant.')
+    A('* Y2d (lr 3e-4, 70 epochs) is a **diagnostic arm added beyond the')
+    A('  specified round-2 grid**; it isolates the effect of the learning rate')
+    A('  and is reported separately from the specified arms.')
+    A('* The `split2` certificate is still evaluated on the same checkpoint that')
+    A('  produced the empirical yield, and the empirical yield is a 1000-die')
+    A('  Monte-Carlo estimate, so a slack of -0.07 (the closest any round-2')
+    A('  fine-tune gets) is within the noise of the certificate itself.')
+    A('* `gauss_proxy` was calibrated against the empirical deficit of the')
+    A('  *nominal* operator; it ignores the mean shift of the log-normal')
+    A('  mismatch, which is why its slack is not a certificate.')
+    A('')
+    return out
+
+
 def main():
     S = json.load(open(os.path.join(RUN_DIR, 'summary.json')))
     DS = S['datasets']
@@ -40,15 +398,25 @@ def main():
     A('# Yield-vs-accuracy Pareto sweep (Claim 1, Step 1B)')
     A('')
     A('Everything below is produced by `runs/pareto/aggregate.py` from the 108 finished')
-    A('runs of `runs/pareto/launch.py` and is stored machine-readable in')
-    A('`runs/pareto/summary.json`.  All entries are a mean +- population std over the')
-    A('three seeds (0, 1, 2) unless stated otherwise.')
+    A('runs of `runs/pareto/launch.py` (round 1: sections 1-11) and the 93 runs of')
+    A('`runs/pareto/launch_r2.py` (round 2: section 12) and is stored machine-readable')
+    A('in `runs/pareto/summary.json`.  All entries are a mean +- population std over')
+    A('the three seeds (0, 1, 2) unless stated otherwise.')
     A('')
     A('**Short answer: arm Y (yield-certified training with learnable per-unit margin)')
     A('is the only arm that is *certified*, but it does _not_ Pareto-dominate arm U.**')
     A('On `friedman2` and `lms_eq` arm U is strictly better at every operating point')
     A('that matters; on `lasso` the uniform-margin arm has no feasible operating point')
     A('at all (yield 0.000 everywhere) and arm Y is the only usable arm.  See section 11.')
+    A('')
+    A('**Round 2 (section 12): fine-tuning the accurate arm-U checkpoint with the')
+    A('yield objective removes most of arm Y\'s accuracy penalty (friedman2 RMSE')
+    A('8.49 -> 2.79-4.40, lms_eq 0.1405 -> 0.0492-0.0507 at empirical yield 1.000) but')
+    A('it does *not* recover the rigorous `split2` certificate, and no round-2 arm')
+    A('Pareto-dominates arm U.**  The blocking reason is that the *differentiable')
+    A('training surrogate* of the bound is 3.2-4.0x more conservative than the')
+    A('rigorous post-hoc bound, so a model trained against the surrogate stops')
+    A('short of the certificate.')
     A('')
     A('## 1. Setup')
     A('')
@@ -82,10 +450,13 @@ def main():
     A('')
     A('## 2. Headline numbers')
     A('')
+    A('Round-1 arms U and Y are described in section 1; the round-2 arms Y2a/Y2b/Y2c')
+    A('are described in section 12.')
+    A('')
     A('| dataset | arm | best nominal test RMSE (raw) with empirical yield >= 0.99 @ sigma=0.116 | config | split2-certified @ sigma=0.116, delta=0.01? |')
     A('|---|---|---|---|---|')
     for ds, D in DS.items():
-        for arm in ('U', 'Y'):
+        for arm in arms_of(D):
             b = (D.get('best_at_yield') or {}).get('0.116', {}).get(arm)
             cfgs, strict = cert_table(D, '0.116', arm)
             tag = ', '.join(c['config'] for c in strict) if strict else \
@@ -105,7 +476,7 @@ def main():
         A('| dataset | arm | config | test RMSE (raw) | test RMSE (normalized) | empirical yield |')
         A('|---|---|---|---|---|---|')
         for ds, D in DS.items():
-            for arm in ('U', 'Y'):
+            for arm in arms_of(D):
                 b = (D.get('best_at_yield') or {}).get(sigma, {}).get(arm)
                 if not b:
                     A('| %s | %s | (none reaches yield >= 0.99) | - | - | - |' % (ds, arm))
@@ -121,7 +492,7 @@ def main():
     A('| dataset | arm | certified configs (split2, delta=0.01) | smallest certified test RMSE (raw) | empirical yield of that config |')
     A('|---|---|---|---|---|')
     for ds, D in DS.items():
-        for arm in ('U', 'Y'):
+        for arm in arms_of(D):
             cfgs, strict = cert_table(D, '0.116', arm)
             listing = '; '.join('%s slack %s (%d/%d seeds)' % (
                 c['config'], f(c['slack_mean'], 3), c['n_certified'], c['n_seeds'])
@@ -434,7 +805,7 @@ def main():
     for ds, D in DS.items():
         for arm in ('U', 'Y'):
             al = (D.get('margin_allocation') or {}).get(arm, {})
-            sel = D['selectivity'][arm]
+            sel = D['selectivity'].get(arm, {})
             A('| %s | %s | %s | %s | %s | %s | %s |' % (
                 ds, arm, f(al.get('lam_min_nominal'), 3), f(al.get('lam_min_ataa'), 3),
                 f(sel.get('margin_mean'), 3), f(sel.get('wii_abs_mean'), 3),
@@ -553,6 +924,7 @@ def main():
     A('  `Phi_split2 = 0.333`, `Phi_split = 0.337`, `Phi_gaussian_taylor = 0.946`,')
     A('  `Phi_worstcase_spectral = 1.210`).')
     A('')
+    out += round2_section(S, DS)
     open(os.path.join(RUN_DIR, 'README.md'), 'w').write('\n'.join(out) + '\n')
     print('wrote README.md (%d lines)' % len(out))
 
